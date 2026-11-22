@@ -2490,6 +2490,12 @@ class _LyricViewportState extends State<_LyricViewport> {
         style: lyricStyle,
         maxBlurSigma: maxBlurSigma,
         blurStep: blurStep,
+        // 辉光：当前行外发光（流畅档关闭）
+        glowSigma: PerformanceSettings.instance.glowEnabled
+            ? (PerformanceSettings.instance.effectLevel.name == 'vivid'
+                  ? 10.0
+                  : 5.0)
+            : 0.0,
       ),
     );
   }

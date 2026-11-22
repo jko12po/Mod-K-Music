@@ -67,10 +67,13 @@ class _SplashPageState extends State<SplashPage>
     final theme = Theme.of(context);
     final splash = SplashSettings.instance;
     final wallpaper = splash.hasWallpaper ? File(splash.wallpaperPath!) : null;
+    final textColor = wallpaper != null
+        ? Colors.white
+        : theme.colorScheme.onSurface;
+
     return Scaffold(
       body: Container(
         decoration: BoxDecoration(
-          // 自定义壁纸优先：铺满 + 暗色遮罩保证文字可读
           image: wallpaper != null
               ? DecorationImage(
                   image: FileImage(wallpaper),
@@ -93,64 +96,96 @@ class _SplashPageState extends State<SplashPage>
                 )
               : null,
         ),
-        child: Center(
-          child: FadeTransition(
-            opacity: _fade,
-            child: ScaleTransition(
-              scale: _scale,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 96,
-                    height: 96,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        colors: [
-                          theme.colorScheme.primary,
-                          theme.colorScheme.tertiary,
-                        ],
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: theme.colorScheme.primary.withValues(
-                            alpha: .35,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            // Logo 组：居中
+            Center(
+              child: FadeTransition(
+                opacity: _fade,
+                child: ScaleTransition(
+                  scale: _scale,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 96,
+                        height: 96,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            colors: [
+                              theme.colorScheme.primary,
+                              theme.colorScheme.tertiary,
+                            ],
                           ),
-                          blurRadius: 32,
-                          spreadRadius: 6,
+                          boxShadow: [
+                            BoxShadow(
+                              color: theme.colorScheme.primary.withValues(
+                                alpha: .35,
+                              ),
+                              blurRadius: 32,
+                              spreadRadius: 6,
+                            ),
+                          ],
+                        ),
+                        child: Icon(
+                          Icons.music_note_rounded,
+                          size: 52,
+                          color: theme.colorScheme.onPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      Text(
+                        'KA Music',
+                        style: theme.textTheme.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.5,
+                          color: textColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // 签名：独立居中，固定在屏幕底部，带辉光
+            if (splash.signature.trim().isNotEmpty)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 64,
+                child: FadeTransition(
+                  opacity: _fade,
+                  child: Text(
+                    splash.signature,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: textColor,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.2,
+                      shadows: [
+                        Shadow(
+                          color: wallpaper != null
+                              ? Colors.black.withValues(alpha: .9)
+                              : theme.colorScheme.primary.withValues(alpha: .6),
+                          blurRadius: 14,
+                          offset: const Offset(0, 2),
+                        ),
+                        Shadow(
+                          color: wallpaper != null
+                              ? Colors.black.withValues(alpha: .7)
+                              : theme.colorScheme.tertiary.withValues(
+                                  alpha: .5,
+                                ),
+                          blurRadius: 28,
                         ),
                       ],
                     ),
-                    child: Icon(
-                      Icons.music_note_rounded,
-                      size: 52,
-                      color: theme.colorScheme.onPrimary,
-                    ),
                   ),
-                  const SizedBox(height: 20),
-                  Text(
-                    'KA Music',
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.5,
-                      color: wallpaper != null ? Colors.white : null,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    splash.signature,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: wallpaper != null
-                          ? Colors.white.withValues(alpha: .9)
-                          : theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
-          ),
+          ],
         ),
       ),
     );

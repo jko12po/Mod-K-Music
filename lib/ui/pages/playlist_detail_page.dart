@@ -1385,8 +1385,10 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                       else if (_searchQuery.isNotEmpty &&
                           _filteredSongs.isEmpty)
                         const SliverToBoxAdapter(child: _SearchEmpty()),
-                      // 3D 卡片堆叠：仅收藏歌单显示，滑动切歌、点击播放
-                      if (_isStaticCollection && _filteredSongs.isNotEmpty)
+                      // 3D 卡片堆叠：收藏歌单（我喜欢）显示，滑动切歌、点击播放
+                      if ((widget.playlist.isLikedPlaylist ||
+                              _isStaticCollection) &&
+                          _filteredSongs.isNotEmpty)
                         SliverToBoxAdapter(
                           child: Padding(
                             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),

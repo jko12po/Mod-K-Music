@@ -132,13 +132,14 @@ Future<void> showSongActionSheet({
                       icon: const Icon(Icons.share_outlined),
                       onPressed: () {
                         Navigator.of(sheetContext).pop();
-                        final shareText =
-                            '🎵 推荐歌曲：《${song.title}》 - ${song.artist}'
-                            '${song.albumName != null && song.albumName!.isNotEmpty ? '（专辑：${song.albumName}）' : ''}\n'
-                            '来自 KA Music';
-                        ShareService.shareText(
-                          shareText,
-                          subject: 'KA Music 歌曲分享',
+                        // 分享歌曲卡片：优先发封面图（微信/QQ/朋友圈识别为图片），
+                        // 不是发链接文案。
+                        final caption =
+                            '🎵 《${song.title}》 - ${song.artist}'
+                            '${song.albumName != null && song.albumName!.isNotEmpty ? '（${song.albumName}）' : ''}';
+                        ShareService.shareSongCard(
+                          imageUrl: song.coverUrl,
+                          caption: caption,
                         );
                       },
                     ),

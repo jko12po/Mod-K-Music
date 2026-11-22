@@ -26,6 +26,7 @@ class BlurredLyricView extends StatefulWidget {
     this.style,
     this.maxBlurSigma = 6.0,
     this.blurStep = 1.4,
+    this.glowSigma = 0.0,
   });
 
   final LyricController controller;
@@ -38,6 +39,9 @@ class BlurredLyricView extends StatefulWidget {
 
   /// 每远离当前行一行时增加的模糊强度。
   final double blurStep;
+
+  /// 当前行辉光强度（0 关闭）。
+  final double glowSigma;
 
   @override
   State<BlurredLyricView> createState() => _BlurredLyricViewState();
@@ -128,6 +132,7 @@ class _BlurredLyricViewState extends State<BlurredLyricView>
                           switchState: switchState,
                           maxBlurSigma: widget.maxBlurSigma,
                           blurStep: widget.blurStep,
+                          glowSigma: widget.glowSigma,
                         ),
                         size: lyricSize,
                       );
@@ -158,10 +163,12 @@ class _BlurredLyricPainter extends LyricPainter {
     required super.style,
     required this.maxBlurSigma,
     required this.blurStep,
+    required this.glowSigma,
   });
 
   final double maxBlurSigma;
   final double blurStep;
+  final double glowSigma;
 
   @override
   void drawLine(
@@ -173,7 +180,26 @@ class _BlurredLyricPainter extends LyricPainter {
   ) {
     final distance = (index - playIndex).abs();
     final shouldStaySharp = distance == 0 || (isSelecting && isInAnchorArea);
-    if (shouldStaySharp || maxBlurSigma <= 0) {
+    if (shouldStaySharp) {
+      // 辉光：当前行先画一层放大模糊的同色副本，再画清晰的原文，
+      // 形成可见的外发光。flutter_lyric 的 painter 不读 textStyle.shadows，
+      // 所以必须在这里用 saveLayer + blur 自己实现。
+      if (distance == 0 && glowSigma > 0) {
+        final glowPaint = Paint()
+          ..imageFilter = ImageFilter.blur(
+            sigmaX: glowSigma,
+            sigmaY: glowSigma,
+          );
+        canvas.saveLayer(null, glowPaint);
+        super.drawLine(canvas, metric, size, index, isInAnchorArea);
+        super.drawLine(canvas, metric, size, index, isInAnchorArea);
+        canvas.restore();
+      }
+      super.drawLine(canvas, metric, size, index, isInAnchorArea);
+      return;
+    }
+
+    if (maxBlurSigma <= 0) {
       super.drawLine(canvas, metric, size, index, isInAnchorArea);
       return;
     }
@@ -210,6 +236,7 @@ class _BlurredLyricPainter extends LyricPainter {
   bool shouldRepaint(covariant _BlurredLyricPainter oldDelegate) {
     return super.shouldRepaint(oldDelegate) ||
         oldDelegate.maxBlurSigma != maxBlurSigma ||
-        oldDelegate.blurStep != blurStep;
+        oldDelegate.blurStep != blurStep ||
+        oldDelegate.glowSigma != glowSigma;
   }
 }

@@ -118,7 +118,7 @@ class _PersonalizationSettingsPageState
                             counterText: '',
                             prefixIcon: Icon(Icons.edit_rounded),
                           ),
-                          onSubmitted: (value) => splash.setSignature(value),
+                          onChanged: (value) => splash.setSignature(value),
                         ),
                       ),
                     ],

@@ -470,7 +470,8 @@ class PlayerController extends ChangeNotifier {
   );
   bool bassBoostEnabled = false;
   double bassBoostStrength = 0.45;
-  bool audioInterruptionEnabled = true;
+  // 默认关闭「后台打断」：打游戏/刷视频时音乐继续播放，不因其他 App 出声而暂停。
+  bool audioInterruptionEnabled = false;
   bool autoResumeAfterInterruption = true;
   bool autoPlayOnDeviceConnected = false;
 
@@ -2498,9 +2499,10 @@ class PlayerController extends ChangeNotifier {
         prefs.getBool(_bassBoostEnabledSettingKey) ?? bassBoostEnabled;
     bassBoostStrength =
         prefs.getDouble(_bassBoostStrengthSettingKey) ?? bassBoostStrength;
+    // 首次安装默认关闭「后台打断」：打游戏/刷视频时音乐不中断。
+    // 用户手动改过则尊重用户选择（prefs 有值就用 prefs）。
     audioInterruptionEnabled =
-        prefs.getBool(_audioInterruptionEnabledSettingKey) ??
-        audioInterruptionEnabled;
+        prefs.getBool(_audioInterruptionEnabledSettingKey) ?? false;
     autoResumeAfterInterruption =
         prefs.getBool(_autoResumeAfterInterruptionSettingKey) ??
         autoResumeAfterInterruption;
