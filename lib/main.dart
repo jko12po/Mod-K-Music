@@ -29,6 +29,11 @@ import 'ui/widgets/toast.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 性能：限制图片缓存，避免长列表滑动时因缓存无限增长触发频繁 GC 卡顿。
+  // 默认上限是 1000 张 / 100MB，手机端过于宽松。
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 180
+    ..maximumSizeBytes = 48 << 20; // 48MB
   await LogService.instance.init();
   await AppConfig.loadCustomBaseUrl();
 
@@ -104,8 +109,7 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
       ..cacheService = _cacheService
       ..localMusic = _localMusic;
     _theme = widget.themeController;
-    _listenTogether =
-        ListenTogetherController(player: _player, auth: _auth);
+    _listenTogether = ListenTogetherController(player: _player, auth: _auth);
     ListenTogetherController.install(_listenTogether);
     _wireSystemMediaFavorite();
     _auth.restore();

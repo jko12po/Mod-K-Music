@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../models/music_models.dart';
+import 'notification_cover_cache.dart';
 
 class MusicAudioHandler extends BaseAudioHandler
     with QueueHandler, SeekHandler {
@@ -25,6 +26,12 @@ class MusicAudioHandler extends BaseAudioHandler
   // Interruption and disconnect policy belongs to PlayerController. Letting
   // just_audio resume independently can bypass a user pause or disconnect.
   final AudioPlayer audioPlayer;
+
+  /// 通知封面缓存：把网络封面落盘后交给系统通知，避免通知栏只剩 App 图标。
+  final NotificationCoverCache _coverCache = NotificationCoverCache();
+
+  /// 当前封面 URL 与其本地 file:// 地址的映射，供 [_mediaItemFor] 同步读取。
+  final Map<String, String> _coverUriByUrl = <String, String>{};
 
   Future<void> Function()? _onNext;
   Future<void> Function()? _onPrevious;
@@ -268,7 +275,7 @@ class MusicAudioHandler extends BaseAudioHandler
       title: title,
       artist: song.artist,
       duration: song.duration,
-      artUri: song.coverUrl == null ? null : Uri.tryParse(song.coverUrl!),
+      artUri: _artUriFor(song),
       extras: extras,
     );
     mediaItem.add(updated);
@@ -280,7 +287,6 @@ class MusicAudioHandler extends BaseAudioHandler
   Future<void> play({bool userInitiated = true}) async {
     if (userInitiated) _onPlay?.call();
     final sessionId = ++_playSessionId;
-    Object? lastError;
 
     final isMobileOrMac =
         !kIsWeb &&
@@ -288,72 +294,51 @@ class MusicAudioHandler extends BaseAudioHandler
             defaultTargetPlatform == TargetPlatform.iOS ||
             defaultTargetPlatform == TargetPlatform.macOS);
 
-    // iOS 首次设置音源后，just_audio 可能短暂发出 playing=true，
-    // 随后因音频会话激活还未稳定而回落为 false。只等到第一个 true
-    // 会把这种情况误判为自动播放成功，而用户再点一次就能播放。
-    // 在这里确认播放状态能短暂保持；若首次回落，重新激活会话并重试。
-    for (var attempt = 0; attempt < 3; attempt++) {
-      if (sessionId != _playSessionId) return;
+    if (isMobileOrMac) {
       try {
-        debugPrint(
-          '[KA Music][playback] start-attempt=${attempt + 1} '
-          'state=${audioPlayer.processingState.name}',
-        );
-        if (isMobileOrMac) {
-          try {
-            final session = await AudioSession.instance;
-            await session.setActive(true);
-          } catch (e) {
-            debugPrint(
-              '[KA Music][playback] audio session setActive failed: $e',
-            );
-          }
-        }
-        if (sessionId != _playSessionId) return;
-
-        final playback = audioPlayer.play();
-        await Future.any<void>([
-          audioPlayer.playerStateStream
-              .firstWhere((state) => state.playing)
-              .then<void>((_) {}),
-          playback.then<void>((_) {
-            if (!audioPlayer.playing && sessionId == _playSessionId) {
-              throw StateError('播放器未保持播放状态');
-            }
-          }),
-        ]).timeout(const Duration(seconds: 3));
-
-        if (sessionId != _playSessionId) return;
-
-        // playing 在 play() 后会立即变为 true，稍后再检查一次，
-        // 避免把瞬时变化误当成已经真正启播。
-        await Future<void>.delayed(const Duration(milliseconds: 500));
-        if (sessionId != _playSessionId) return;
-
-        if (audioPlayer.playing) {
-          debugPrint(
-            '[KA Music][playback] start-attempt=${attempt + 1} stable',
-          );
-          return;
-        }
-        lastError = StateError('播放启动后立即停止');
-      } catch (error) {
-        if (sessionId != _playSessionId) return;
-        lastError = error;
-        debugPrint(
-          '[KA Music][playback] start-attempt=${attempt + 1} failed: $error',
-        );
+        final session = await AudioSession.instance;
+        await session.setActive(true);
+      } catch (e) {
+        debugPrint('[KA Music][playback] audio session setActive failed: $e');
       }
+    }
+    if (sessionId != _playSessionId) return;
 
+    try {
+      // 不等待 play() 的 Future 完成：just_audio 的 play() 要等音频真正
+      // 播放结束才 resolve，await 它会一直挂住。启动结果由状态流判断。
+      unawaited(
+        audioPlayer.play().catchError((Object error) {
+          debugPrint('[KA Music][playback] play() 异常: $error');
+        }),
+      );
+    } catch (error) {
+      debugPrint('[KA Music][playback] 启动失败: $error');
+      rethrow;
+    }
+
+    // 等待播放真正开始（最多 5 秒），失败则明确报错，避免界面「点了没反应」。
+    try {
+      await audioPlayer.playerStateStream
+          .firstWhere(
+            (state) =>
+                state.playing &&
+                (state.processingState == ProcessingState.ready ||
+                    state.processingState == ProcessingState.buffering ||
+                    state.processingState == ProcessingState.completed),
+          )
+          .timeout(const Duration(seconds: 5));
+    } on TimeoutException {
       if (sessionId != _playSessionId) return;
-      if (attempt < 2) {
-        await Future<void>.delayed(const Duration(milliseconds: 200));
-      }
+      final state = audioPlayer.processingState;
+      throw StateError(
+        state == ProcessingState.loading
+            ? '音频还在加载，请稍后再试'
+            : '无法开始播放（状态：${state.name}）',
+      );
     }
-
-    if (sessionId == _playSessionId) {
-      throw StateError('无法自动开始播放：${lastError ?? '未知错误'}');
-    }
+    if (sessionId != _playSessionId) return;
+    debugPrint('[KA Music][playback] started');
   }
 
   @override
@@ -386,6 +371,7 @@ class MusicAudioHandler extends BaseAudioHandler
   }
 
   Future<void> close() async {
+    _coverCache.dispose();
     await audioPlayer.dispose();
   }
 
@@ -396,9 +382,38 @@ class MusicAudioHandler extends BaseAudioHandler
       title: song.title,
       artist: song.artist,
       duration: song.duration,
-      artUri: song.coverUrl == null ? null : Uri.tryParse(song.coverUrl!),
+      artUri: _artUriFor(song),
       extras: {'hash': song.hash, 'songId': song.id},
     );
+  }
+
+  /// 通知封面地址：优先用已下载的本地文件，避免系统无法加载网络图片。
+  Uri? _artUriFor(Song song) {
+    final coverUrl = song.coverUrl;
+    if (coverUrl == null || coverUrl.trim().isEmpty) {
+      print('[KA Music][artUri] 无封面 URL: ${song.title}');
+      return null;
+    }
+    final local = _coverUriByUrl[coverUrl];
+    if (local != null) return Uri.tryParse(local);
+    // 还没下载好：先返回网络地址让系统有机会尝试，同时后台下载。
+    print('[KA Music][artUri] 触发封面下载: $coverUrl');
+    unawaited(_warmCover(coverUrl));
+    return Uri.tryParse(coverUrl);
+  }
+
+  /// 后台把封面落盘，成功后刷新通知元数据。
+  Future<void> _warmCover(String coverUrl) async {
+    if (_coverUriByUrl.containsKey(coverUrl)) return;
+    final local = await _coverCache.resolve(coverUrl);
+    if (local == null) return;
+    _coverUriByUrl[coverUrl] = local;
+    final song = _currentSong;
+    if (song == null || song.coverUrl != coverUrl) return;
+    // 封面就绪后重建 MediaItem，通知栏立即换成真实封面。
+    final item = mediaItem.value;
+    if (item == null) return;
+    mediaItem.add(item.copyWith(artUri: Uri.tryParse(local)));
   }
 
   PlaybackState _playbackStateForEvent(PlaybackEvent event) {

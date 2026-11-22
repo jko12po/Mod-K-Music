@@ -4,8 +4,8 @@ class AppConfig {
   const AppConfig._();
 
   static const appName = 'KA Music';
-  static const appVersion = '3.3.1';
-  static const appVersionCode = '331';
+  static const appVersion = '3.3.2';
+  static const appVersionCode = '332';
 
   static const _defaultApiBaseUrl = 'https://music.api.hoilai.cn';
   static const _customBaseUrlKey = 'settings.custom_api_base_url';
@@ -20,18 +20,17 @@ class AppConfig {
     defaultValue: true,
   );
 
-  // ===== 缓存与下载配置 =====
   /// 数据缓存目录名 / 下载目录名 / 播放缓存目录名
   static const cacheDirName = 'ka_music_cache';
   static const downloadDirName = 'KA Music';
   static const playCacheDirName = 'ka_music_play_cache';
 
-  /// 数据缓存 TTL（分级）
-  static const homeCacheTtl = Duration(minutes: 30); // 首页推荐
-  static const playlistDetailTtl = Duration(hours: 24); // 歌单/专辑详情
-  static const userProfileTtl = Duration(hours: 24); // 用户信息+歌单列表
+  /// 鏁版嵁缂撳瓨 TTL锛堝垎绾э級
+  static const homeCacheTtl = Duration(minutes: 30); // 棣栭〉鎺ㄨ崘
+  static const playlistDetailTtl = Duration(hours: 24); // 姝屽崟/涓撹緫璇︽儏
+  static const userProfileTtl = Duration(hours: 24); // 鐢ㄦ埛淇℃伅+姝屽崟鍒楄〃
 
-  /// 播放缓存大小上限（超过则按 LRU 清理），下载不设上限（用户主动管理）
+  /// 鎾斁缂撳瓨澶у皬涓婇檺锛堣秴杩囧垯鎸?LRU 娓呯悊锛夛紝涓嬭浇涓嶈涓婇檺锛堢敤鎴蜂富鍔ㄧ鐞嗭級
   static const playCacheMaxBytes = 300 * 1024 * 1024; // 300MB
 
   /// 下载并发数

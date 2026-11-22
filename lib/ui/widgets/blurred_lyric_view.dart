@@ -178,6 +178,18 @@ class _BlurredLyricPainter extends LyricPainter {
       return;
     }
 
+    // 性能优化：saveLayer + ImageFilter.blur 会为每一行创建离屏纹理，
+    // 十几行同时模糊时中端机直接掉帧。这里改为「近处轻模糊 + 远处纯透明度」，
+    // 视觉差异极小（远处本来就该虚），但消除了绝大部分离屏绘制。
+    if (distance > _blurLineLimit) {
+      final fade = (1.0 - (distance - _blurLineLimit) * 0.18).clamp(0.15, 0.9);
+      final fadePaint = Paint()..color = Colors.white.withValues(alpha: fade);
+      canvas.saveLayer(null, fadePaint);
+      super.drawLine(canvas, metric, size, index, isInAnchorArea);
+      canvas.restore();
+      return;
+    }
+
     final sigma = math.min(maxBlurSigma, blurStep * distance).toDouble();
     if (sigma <= 0) {
       super.drawLine(canvas, metric, size, index, isInAnchorArea);
@@ -190,6 +202,9 @@ class _BlurredLyricPainter extends LyricPainter {
     super.drawLine(canvas, metric, size, index, isInAnchorArea);
     canvas.restore();
   }
+
+  /// 只对当前行上下各这么多行做真实模糊，更远的行用透明度代替。
+  static const int _blurLineLimit = 2;
 
   @override
   bool shouldRepaint(covariant _BlurredLyricPainter oldDelegate) {
