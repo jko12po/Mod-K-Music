@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -17,6 +18,9 @@ class ApiException implements Exception {
 class ApiClient {
   ApiClient({http.Client? client}) : _client = client ?? http.Client();
 
+  /// 单次请求超时：弱网时避免一直挂住导致界面「卡住不动」。
+  static const _requestTimeout = Duration(seconds: 15);
+
   final http.Client _client;
   String? token;
   String? t1;
@@ -31,10 +35,12 @@ class ApiClient {
   /// 直接请求外部 URI（不经过 AppConfig.apiUri），返回原始 JSON。
   /// 用于跨平台 API 调用（如网易云 API、酷狗搜索提示）。
   Future<dynamic> getRaw(Uri uri, {Map<String, String>? headers}) {
-    return _sendWithRetry(() => _client.get(uri, headers: {
-          'Accept': 'application/json',
-          ...?headers,
-        }));
+    return _sendWithRetry(
+      () => _client.get(
+        uri,
+        headers: {'Accept': 'application/json', ...?headers},
+      ),
+    );
   }
 
   Future<dynamic> post(
@@ -80,7 +86,7 @@ class ApiClient {
   }) async {
     for (var attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        final response = await request();
+        final response = await request().timeout(_requestTimeout);
         // 5xx 服务器错误可重试
         if (response.statusCode >= 500 && attempt < maxRetries) {
           await Future.delayed(Duration(milliseconds: 500 * (1 << attempt)));
@@ -94,6 +100,13 @@ class ApiClient {
           continue;
         }
         rethrow;
+      } on TimeoutException {
+        // 请求超时：重试一次后抛出明确异常，避免界面永久挂起
+        if (attempt < maxRetries) {
+          await Future.delayed(Duration(milliseconds: 500 * (1 << attempt)));
+          continue;
+        }
+        throw ApiException('网络请求超时，请检查网络后重试');
       } on FormatException {
         // 非 5xx 的格式异常不重试
         rethrow;

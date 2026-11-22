@@ -12,6 +12,8 @@ class DesktopLyricsSettings {
     this.textColor = 0xFFFFFFFF,
     this.backgroundColor = 0xFF1A1A2E,
     this.fontSize = 16.0,
+    this.glowRadius = 8.0,
+    this.tilt = 0.0,
   });
 
   final double opacity;
@@ -20,6 +22,8 @@ class DesktopLyricsSettings {
   final int textColor;
   final int backgroundColor;
   final double fontSize;
+  final double glowRadius;
+  final double tilt;
 
   DesktopLyricsSettings copyWith({
     double? opacity,
@@ -28,6 +32,8 @@ class DesktopLyricsSettings {
     int? textColor,
     int? backgroundColor,
     double? fontSize,
+    double? glowRadius,
+    double? tilt,
   }) {
     return DesktopLyricsSettings(
       opacity: opacity ?? this.opacity,
@@ -36,6 +42,8 @@ class DesktopLyricsSettings {
       textColor: textColor ?? this.textColor,
       backgroundColor: backgroundColor ?? this.backgroundColor,
       fontSize: fontSize ?? this.fontSize,
+      glowRadius: glowRadius ?? this.glowRadius,
+      tilt: tilt ?? this.tilt,
     );
   }
 
@@ -46,6 +54,8 @@ class DesktopLyricsSettings {
     'textColor': textColor,
     'backgroundColor': backgroundColor,
     'fontSize': fontSize,
+    'glowRadius': glowRadius,
+    'tilt': tilt,
   };
 
   factory DesktopLyricsSettings.fromMap(Map<String, dynamic> map) {
@@ -56,6 +66,8 @@ class DesktopLyricsSettings {
       textColor: (map['textColor'] as num?)?.toInt() ?? 0xFFFFFFFF,
       backgroundColor: (map['backgroundColor'] as num?)?.toInt() ?? 0xFF1A1A2E,
       fontSize: (map['fontSize'] as num?)?.toDouble() ?? 16.0,
+      glowRadius: (map['glowRadius'] as num?)?.toDouble() ?? 8.0,
+      tilt: (map['tilt'] as num?)?.toDouble() ?? 0.0,
     );
   }
 }

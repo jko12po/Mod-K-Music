@@ -349,6 +349,8 @@ class MainActivity : AudioServiceActivity() {
                         val backgroundColorLong =
                             (call.argument<Number>("backgroundColor"))?.toLong() ?: 0xFF1A1A2EL
                         val fontSize = call.argument<Double>("fontSize")?.toFloat() ?: 16f
+                        val glowRadius = call.argument<Double>("glowRadius")?.toFloat() ?: 8f
+                        val tilt = call.argument<Double>("tilt")?.toFloat() ?: 0f
                         val intent = Intent(this, LyricsOverlayService::class.java).apply {
                             action = LyricsOverlayService.ACTION_UPDATE_SETTINGS
                             putExtra(LyricsOverlayService.EXTRA_OPACITY, opacity)
@@ -357,6 +359,8 @@ class MainActivity : AudioServiceActivity() {
                             putExtra(LyricsOverlayService.EXTRA_TEXT_COLOR, textColorLong.toInt())
                             putExtra(LyricsOverlayService.EXTRA_BACKGROUND_COLOR, backgroundColorLong.toInt())
                             putExtra(LyricsOverlayService.EXTRA_FONT_SIZE, fontSize)
+                            putExtra(LyricsOverlayService.EXTRA_GLOW_RADIUS, glowRadius)
+                            putExtra(LyricsOverlayService.EXTRA_TILT, tilt)
                         }
                         startService(intent)
                         result.success(null)

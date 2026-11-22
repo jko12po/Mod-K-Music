@@ -21,6 +21,9 @@ import 'services/log_service.dart';
 import 'services/download_service.dart';
 import 'services/music_audio_handler.dart';
 import 'services/music_api.dart';
+import 'services/performance_settings.dart';
+import 'services/splash_settings.dart';
+import 'ui/pages/splash_page.dart';
 import 'ui/adaptive_layout.dart';
 import 'ui/app_theme.dart';
 import 'ui/pages/app_shell.dart';
@@ -36,6 +39,8 @@ Future<void> main() async {
     ..maximumSizeBytes = 48 << 20; // 48MB
   await LogService.instance.init();
   await AppConfig.loadCustomBaseUrl();
+  await PerformanceSettings.instance.load();
+  await SplashSettings.instance.load();
 
   final client = ApiClient();
   final api = MusicApi(client);
@@ -267,6 +272,36 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
   }
 
   @override
+  /// 首次进入显示开屏动画，之后直接进主界面。
+  Widget _buildHome() {
+    final content = AnimatedBuilder(
+      animation: _auth,
+      builder: (context, _) {
+        if (!_auth.isRestoring && !_auth.isLoggedIn) {
+          return LoginPage(auth: _auth, api: _api);
+        }
+        return AppShell(
+          api: _api,
+          auth: _auth,
+          player: _player,
+          cache: _cacheService,
+          downloads: _downloads,
+          theme: _theme,
+          localMusic: _localMusic,
+        );
+      },
+    );
+    if (_splashShown || !SplashSettings.instance.enabled) return content;
+    return SplashPage(
+      child: content,
+      onDone: () {
+        _splashShown = true;
+      },
+    );
+  }
+
+  bool _splashShown = false;
+
   Widget build(BuildContext context) {
     _theme.applyOrientations(AdaptiveLayout.isTablet(context));
     return AnimatedBuilder(
@@ -299,24 +334,7 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
               ),
             );
           },
-          home: AnimatedBuilder(
-            animation: _auth,
-            builder: (context, _) {
-              if (!_auth.isRestoring && !_auth.isLoggedIn) {
-                return LoginPage(auth: _auth, api: _api);
-              }
-
-              return AppShell(
-                api: _api,
-                auth: _auth,
-                player: _player,
-                cache: _cacheService,
-                downloads: _downloads,
-                theme: _theme,
-                localMusic: _localMusic,
-              );
-            },
-          ),
+          home: _buildHome(),
         );
       },
     );

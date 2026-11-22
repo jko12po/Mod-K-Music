@@ -44,6 +44,19 @@ class _CardStack3DState extends State<CardStack3D>
   double _dragOffset = 0;
   bool _animating = false;
 
+  /// 内部独立维护卡片顺序，避免修改外部传入的歌曲列表。
+  late final List<Song> _order = List<Song>.from(widget.songs);
+
+  @override
+  void didUpdateWidget(covariant CardStack3D oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.songs, widget.songs)) {
+      _order
+        ..clear()
+        ..addAll(widget.songs);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -59,7 +72,7 @@ class _CardStack3DState extends State<CardStack3D>
     super.dispose();
   }
 
-  int get _count => widget.songs.length;
+  int get _count => _order.length;
 
   void _commitSwipe({required bool forward}) {
     if (_animating || _count <= 1) return;
@@ -67,9 +80,10 @@ class _CardStack3DState extends State<CardStack3D>
     final target = forward ? -1.0 : 1.0;
     final start = _dragOffset;
     _controller.reset();
-    final animation = Tween<double>(begin: start, end: target).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
-    );
+    final animation = Tween<double>(
+      begin: start,
+      end: target,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
     void listener() {
       setState(() => _dragOffset = animation.value);
     }
@@ -81,11 +95,11 @@ class _CardStack3DState extends State<CardStack3D>
       _animating = false;
       if (forward) {
         // 第一张移到末尾
-        final first = widget.songs.removeAt(0);
-        widget.songs.add(first);
+        final first = _order.removeAt(0);
+        _order.add(first);
       } else {
-        final last = widget.songs.removeLast();
-        widget.songs.insert(0, last);
+        final last = _order.removeLast();
+        _order.insert(0, last);
       }
       if (mounted) setState(() {});
     });
@@ -112,7 +126,7 @@ class _CardStack3DState extends State<CardStack3D>
     final cards = <Widget>[];
     // 从后往前画，保证最前面的卡在最上层
     for (var depth = visible - 1; depth >= 0; depth--) {
-      final song = widget.songs[depth % _count];
+      final song = _order[depth % _count];
       final isFront = depth == 0;
       cards.add(
         _buildCard(
@@ -144,10 +158,7 @@ class _CardStack3DState extends State<CardStack3D>
             _springBack();
           }
         },
-        child: Stack(
-          alignment: Alignment.center,
-          children: cards,
-        ),
+        child: Stack(alignment: Alignment.center, children: cards),
       ),
     );
   }
@@ -157,9 +168,10 @@ class _CardStack3DState extends State<CardStack3D>
     _animating = true;
     final start = _dragOffset;
     _controller.reset();
-    final animation = Tween<double>(begin: start, end: 0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
-    );
+    final animation = Tween<double>(
+      begin: start,
+      end: 0,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
     void listener() {
       setState(() => _dragOffset = animation.value);
     }
@@ -248,11 +260,7 @@ class _CardStack3DState extends State<CardStack3D>
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  SongArtwork(
-                    song: song,
-                    size: cardWidth,
-                    borderRadius: 14,
-                  ),
+                  SongArtwork(song: song, size: cardWidth, borderRadius: 14),
                   // 底部渐变遮罩，让歌名可读
                   Positioned(
                     left: 0,

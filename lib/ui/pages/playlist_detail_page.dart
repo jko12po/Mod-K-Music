@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../widgets/card_stack_3d.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -28,6 +29,7 @@ import '../widgets/marquee_text.dart';
 import '../adaptive_layout.dart';
 import '../widgets/scroll_to_top_button.dart';
 import 'artist_detail_page.dart';
+import '../../services/share_service.dart';
 
 /// 缓存中完整歌单歌曲列表的 key 后缀。
 const _fullSongsCacheSuffix = '_full';
@@ -1001,8 +1003,8 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       final song = songs[i];
       buffer.writeln('${i + 1}. ${song.title} - ${song.artist}');
     }
-    Clipboard.setData(ClipboardData(text: buffer.toString()));
-    Toast.success('歌单信息已复制到剪贴板');
+    buffer.writeln('来自 KA Music');
+    ShareService.shareText(buffer.toString(), subject: 'KA Music 歌单分享');
   }
 
   /// 显示歌单操作 BottomSheet（收藏/删除/取消收藏）。
@@ -1383,6 +1385,20 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                       else if (_searchQuery.isNotEmpty &&
                           _filteredSongs.isEmpty)
                         const SliverToBoxAdapter(child: _SearchEmpty()),
+                      // 3D 卡片堆叠：仅收藏歌单显示，滑动切歌、点击播放
+                      if (_isStaticCollection && _filteredSongs.isNotEmpty)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                            child: CardStack3D(
+                              songs: _filteredSongs,
+                              onPlay: (song) => widget.player.playSong(
+                                song,
+                                queue: List<Song>.from(_filteredSongs),
+                              ),
+                            ),
+                          ),
+                        ),
                       if (_filteredSongs.isNotEmpty) ...[
                         SliverPadding(
                           padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),

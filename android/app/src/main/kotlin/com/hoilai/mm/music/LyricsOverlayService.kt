@@ -48,6 +48,8 @@ class LyricsOverlayService : Service() {
         const val EXTRA_TEXT_COLOR = "text_color"
         const val EXTRA_BACKGROUND_COLOR = "background_color"
         const val EXTRA_FONT_SIZE = "font_size"
+const val EXTRA_GLOW_RADIUS = "glow_radius"
+const val EXTRA_TILT = "tilt"
         const val EXTRA_IS_FOREGROUND = "is_foreground"
         const val EXTRA_LINE_DURATION_MS = "line_duration_ms"
         const val EXTRA_VISIBLE = "visible"
@@ -98,6 +100,9 @@ class LyricsOverlayService : Service() {
     private var textColor: Int = Color.WHITE
     private var backgroundColor: Int = Color.parseColor("#1A1A2E")
     private var fontSizeSp: Float = 16f
+    // 特效：辉光半径(0/8/18)与倾斜角度(-30..30)
+    private var glowRadius: Float = 8f
+    private var tiltDegrees: Float = 0f
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -142,9 +147,12 @@ class LyricsOverlayService : Service() {
                 val colorInt = intent.getIntExtra(EXTRA_TEXT_COLOR, textColor)
                 val bgColorInt = intent.getIntExtra(EXTRA_BACKGROUND_COLOR, backgroundColor)
                 val sizeSp = intent.getFloatExtra(EXTRA_FONT_SIZE, fontSizeSp)
+                glowRadius = intent.getFloatExtra(EXTRA_GLOW_RADIUS, glowRadius)
+                tiltDegrees = intent.getFloatExtra(EXTRA_TILT, tiltDegrees)
                 textColor = colorInt
                 backgroundColor = bgColorInt
                 fontSizeSp = sizeSp
+                applyVisualEffects()
                 saveSettings()
                 applySettings()
             }
@@ -387,6 +395,10 @@ class LyricsOverlayService : Service() {
                 bg.alpha = (bgOpacity * 255).toInt().coerceIn(0, 255)
             }
 
+            // 视觉特效：辉光 + 倾斜
+            karaokeView?.glowRadius = glowRadius
+            overlayView?.rotation = tiltDegrees
+
             // Text color
             karaokeView?.activeColor = textColor
             karaokeView?.baseColor = Color.argb(
@@ -439,6 +451,12 @@ class LyricsOverlayService : Service() {
         intent.putExtra(EXTRA_PASSTHROUGH, isPassthrough)
         intent.setPackage(packageName)
         sendBroadcast(intent)
+    }
+
+    /// 设置更新后立即应用视觉特效（无需重建悬浮窗）。
+    private fun applyVisualEffects() {
+        karaokeView?.glowRadius = glowRadius
+        overlayView?.rotation = tiltDegrees
     }
 
     private fun loadSettings() {

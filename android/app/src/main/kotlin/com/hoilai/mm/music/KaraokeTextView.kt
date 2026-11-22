@@ -53,8 +53,27 @@ class KaraokeTextView @JvmOverloads constructor(
         set(value) {
             field = value
             activePaint.color = value
+            applyGlow()
             invalidate()
         }
+
+    /// 辉光强度（0 关闭）。特效档位：流畅=0，均衡=8，华丽=18。
+    var glowRadius: Float = 0f
+        set(value) {
+            field = value
+            applyGlow()
+            invalidate()
+        }
+
+    private fun applyGlow() {
+        if (glowRadius > 0f) {
+            activePaint.setShadowLayer(glowRadius, 0f, 0f, activeColor)
+            setLayerType(LAYER_TYPE_SOFTWARE, activePaint)
+        } else {
+            activePaint.clearShadowLayer()
+            setLayerType(LAYER_TYPE_NONE, null)
+        }
+    }
 
     var textSizeSp: Float = 16f
         set(value) {
