@@ -22,6 +22,8 @@ dependencies:
   url_launcher: ^6.3.2
   dio: ^5.7.0
   path_provider: ^2.1.5
+  # 锁定 2.2.x：2.3.x 改用 JNI 反射，在荣耀 MagicOS 上会 ClassNotFoundException 崩溃
+  path_provider_android: 2.2.18
   image_picker: ^1.1.2
   file_picker: ^12.0.0
   flutter_lyric: ^3.0.7
