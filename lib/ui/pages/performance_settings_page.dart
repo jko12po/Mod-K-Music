@@ -65,19 +65,46 @@ class _PerformanceSettingsPageState extends State<PerformanceSettingsPage> {
                 value: perf.lock60fps,
                 onChanged: (v) => perf.setLock60fps(v),
               ),
-              SwitchListTile(
-                secondary: Icon(
-                  Icons.text_rotation_none_rounded,
-                  color: theme.colorScheme.primary,
+              // 歌词视图三选一：景深滚动 / 斜排 / 十四行诗
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+                child: Text(
+                  '歌词视图',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-                title: const Text('斜排歌词'),
-                subtitle: const Text('歌词整体倾斜排列，当前行放大发光'),
-                value: perf.slantedLyrics,
-                onChanged: (v) => perf.setSlantedLyrics(v),
               ),
-              if (perf.slantedLyrics)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: SegmentedButton<int>(
+                  segments: const [
+                    ButtonSegment(value: 0, label: Text('景深')),
+                    ButtonSegment(value: 1, label: Text('斜排')),
+                    ButtonSegment(value: 2, label: Text('十四行')),
+                  ],
+                  selected: {perf.lyricMode},
+                  onSelectionChanged: (set) => perf.setLyricMode(set.first),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Text(
+                  switch (perf.lyricMode) {
+                    0 => '原版滚动歌词，非当前行高斯模糊',
+                    1 => '整体倾斜滚动，当前行放大发光',
+                    _ => '整屏 14 行像诗页，当前行点亮',
+                  },
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              if (perf.lyricMode != 0)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -95,14 +122,7 @@ class _PerformanceSettingsPageState extends State<PerformanceSettingsPage> {
                         min: -10,
                         max: 0,
                         divisions: 20,
-                        label: '${perf.lyricTilt.toStringAsFixed(1)}°',
                         onChanged: (v) => perf.setLyricTilt(v),
-                      ),
-                      Text(
-                        '参考：CurrentMusicX ≈ -2°，椒盐音乐 ≈ -7°',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
                       ),
                     ],
                   ),

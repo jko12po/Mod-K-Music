@@ -846,20 +846,20 @@ class _LiquidGlassBottomBarState extends State<_LiquidGlassBottomBar>
                     final body = DecoratedBox(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(100),
-                        // 对齐 CurrentMusicX：极低不透明度，让背景透出来，
-                        // 只留一层极淡的雾面 + 细高光边。
+                        // 实测 CurrentMusicX：底栏亮度(51.5) 高于其上方内容(34.3)，
+                        // 说明玻璃是「半透明白提亮」而非深色压暗。这里用白叠加实现。
                         gradient: isLiquid
                             ? LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
                                 colors: isDark
                                     ? [
-                                        Colors.white.withValues(alpha: .085),
-                                        Colors.white.withValues(alpha: .035),
+                                        Colors.white.withValues(alpha: .18),
+                                        Colors.white.withValues(alpha: .10),
                                       ]
                                     : [
-                                        Colors.white.withValues(alpha: .55),
-                                        Colors.white.withValues(alpha: .32),
+                                        Colors.white.withValues(alpha: .72),
+                                        Colors.white.withValues(alpha: .50),
                                       ],
                               )
                             : null,

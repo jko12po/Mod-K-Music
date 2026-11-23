@@ -124,9 +124,17 @@ class _SlantedLyricViewState extends State<SlantedLyricView> {
       );
     }
 
+    // 实测椒盐：文字块左边缘 +1.8°、右边缘 -5°，是沿 Y 轴的透视旋转
+    // （近处宽、远处窄），不是平面旋转。用 Matrix4 的 rotateY 实现。
+    final radians = widget.tiltDegrees * math.pi / 180;
+    final matrix = Matrix4.identity()
+      ..setEntry(3, 2, 0.0016) // 透视强度
+      ..rotateY(radians);
+
     return ClipRect(
-      child: Transform.rotate(
-        angle: widget.tiltDegrees * math.pi / 180,
+      child: Transform(
+        transform: matrix,
+        alignment: Alignment.center,
         child: ListView(
           controller: _scroll,
           physics: const BouncingScrollPhysics(),

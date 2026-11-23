@@ -25,6 +25,7 @@ import '../widgets/audio_effects_sheet.dart';
 import '../widgets/audio_quality_sheet.dart';
 import '../widgets/blurred_lyric_view.dart';
 import '../widgets/slanted_lyric_view.dart';
+import '../widgets/sonnet_lyric_view.dart';
 import '../widgets/retryable_network_image.dart';
 import '../widgets/playback_speed_sheet.dart';
 import '../widgets/sleep_timer_sheet.dart';
@@ -2484,8 +2485,20 @@ class _LyricViewportState extends State<_LyricViewport> {
     final maxBlurSigma = blurEnabled ? _lyricBlurSigma : 0.0;
     final blurStep = blurEnabled ? _lyricBlurStep : 0.0;
 
-    // 斜排歌词：整体倾斜排列（椒盐/Folia 风格），可在设置里切换
-    if (PerformanceSettings.instance.slantedLyrics) {
+    // 歌词视图模式：0=原滚动(景深)，1=斜排，2=十四行诗
+    final lyricMode = PerformanceSettings.instance.lyricMode;
+    if (lyricMode == 2) {
+      final active = widget.player.activeLyricIndex;
+      return SonnetLyricView(
+        lyrics: widget.player.lyrics,
+        activeIndex: active < 0 ? 0 : active,
+        lineCount: 14,
+        tiltDegrees: PerformanceSettings.instance.lyricTilt,
+        glow: PerformanceSettings.instance.glowEnabled,
+        fontSize: mainFontSize * 0.82,
+      );
+    }
+    if (lyricMode == 1) {
       final active = widget.player.activeLyricIndex;
       return SlantedLyricView(
         lyrics: widget.player.lyrics,

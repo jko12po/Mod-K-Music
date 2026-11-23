@@ -16,18 +16,21 @@ class PerformanceSettings extends ChangeNotifier {
 
   static const _key = 'performance.effectLevel';
   static const _lockFpsKey = 'performance.lock60fps';
-  static const _slantedKey = 'performance.slantedLyrics';
+  static const _lyricModeKey = 'performance.lyricMode';
   static const _tiltKey = 'performance.lyricTilt';
 
   EffectLevel _effectLevel = EffectLevel.balanced;
   bool _lock60fps = true; // 默认锁 60fps
-  bool _slantedLyrics = false; // 斜排歌词（默认关闭，保持原横排）
+  /// 歌词视图：0=景深滚动(默认) 1=斜排 2=十四行诗
+  int _lyricMode = 0;
+
   /// 斜排倾角（负值向左）。实测参考：CurrentMusicX≈-2°，椒盐≈-7°。
   double _lyricTilt = -3;
 
   EffectLevel get effectLevel => _effectLevel;
   bool get lock60fps => _lock60fps;
-  bool get slantedLyrics => _slantedLyrics;
+  int get lyricMode => _lyricMode;
+  bool get slantedLyrics => _lyricMode != 0;
   double get lyricTilt => _lyricTilt;
 
   bool get blurEnabled => _effectLevel != EffectLevel.smooth;
@@ -44,7 +47,7 @@ class PerformanceSettings extends ChangeNotifier {
       );
     }
     _lock60fps = prefs.getBool(_lockFpsKey) ?? true;
-    _slantedLyrics = prefs.getBool(_slantedKey) ?? false;
+    _lyricMode = prefs.getInt(_lyricModeKey) ?? 0;
     _lyricTilt = prefs.getDouble(_tiltKey) ?? -3;
     notifyListeners();
   }
@@ -75,12 +78,13 @@ class PerformanceSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 斜排歌词开关：开启后播放页歌词整体倾斜排列（椒盐/Folia 风格）。
-  Future<void> setSlantedLyrics(bool value) async {
-    if (_slantedLyrics == value) return;
-    _slantedLyrics = value;
+  /// 歌词视图模式：0=景深滚动 1=斜排 2=十四行诗
+  Future<void> setLyricMode(int mode) async {
+    final m = mode.clamp(0, 2);
+    if (_lyricMode == m) return;
+    _lyricMode = m;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_slantedKey, value);
+    await prefs.setInt(_lyricModeKey, m);
     notifyListeners();
   }
 
