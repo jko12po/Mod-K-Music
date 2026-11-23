@@ -6,6 +6,7 @@ import '../design_tokens.dart';
 import '../../controllers/theme_controller.dart';
 import '../../services/performance_settings.dart';
 import '../../services/splash_settings.dart';
+import 'splash_settings_page.dart';
 import '../widgets/toast.dart';
 
 /// 个性化设置页面：全局皮肤配色 + 自定义背景图。
@@ -66,64 +67,61 @@ class _PersonalizationSettingsPageState
                         value: perf.lock60fps,
                         onChanged: (v) => perf.setLock60fps(v),
                       ),
+                      _SettingsSwitchTile(
+                        icon: Icons.text_rotation_none_rounded,
+                        title: '斜排歌词',
+                        subtitle: '歌词整体倾斜排列，当前行放大发光',
+                        value: perf.slantedLyrics,
+                        onChanged: (v) => perf.setSlantedLyrics(v),
+                      ),
+                      if (perf.slantedLyrics)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.rotate_left_rounded,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  const Text('倾斜角度'),
+                                  const Spacer(),
+                                  Text('${perf.lyricTilt.toStringAsFixed(1)}°'),
+                                ],
+                              ),
+                              Slider(
+                                value: perf.lyricTilt,
+                                min: -10,
+                                max: 0,
+                                divisions: 20,
+                                label: '${perf.lyricTilt.toStringAsFixed(1)}°',
+                                onChanged: (v) => perf.setLyricTilt(v),
+                              ),
+                            ],
+                          ),
+                        ),
                     ],
                   );
                 },
               ),
               const SizedBox(height: 24),
-              // ===== 开屏 =====
-              _SectionHeader(title: '开屏'),
-              const SizedBox(height: 8),
-              AnimatedBuilder(
-                animation: SplashSettings.instance,
-                builder: (context, _) {
-                  final splash = SplashSettings.instance;
-                  return _SettingsCard(
-                    children: [
-                      _SettingsSwitchTile(
-                        icon: Icons.flutter_dash_rounded,
-                        title: '显示开屏动画',
-                        subtitle: '启动时展示 Logo 动画',
-                        value: splash.enabled,
-                        onChanged: (v) => splash.setEnabled(v),
+              // ===== 开屏（二级页） =====
+              _SettingsCard(
+                children: [
+                  _SettingsTile(
+                    icon: Icons.flutter_dash_rounded,
+                    title: '开屏设置',
+                    subtitle: '壁纸、签名、动画开关',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const SplashSettingsPage(),
                       ),
-                      _SettingsTile(
-                        icon: Icons.wallpaper_rounded,
-                        title: '开屏壁纸',
-                        subtitle: splash.hasWallpaper
-                            ? '已设置（点可更换）'
-                            : '未设置（默认渐变）',
-                        onTap: () async {
-                          final ok = await splash.pickAndSetWallpaper();
-                          if (ok && mounted) Toast.success('开屏壁纸已设置');
-                        },
-                      ),
-                      if (splash.hasWallpaper)
-                        _SettingsTile(
-                          icon: Icons.delete_outline_rounded,
-                          title: '移除开屏壁纸',
-                          subtitle: '恢复默认渐变背景',
-                          onTap: () => splash.setWallpaper(null),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
-                        child: TextField(
-                          controller: TextEditingController(
-                            text: splash.signature,
-                          ),
-                          maxLength: 30,
-                          decoration: const InputDecoration(
-                            labelText: '开屏签名',
-                            hintText: '一句话，显示在 Logo 下方',
-                            counterText: '',
-                            prefixIcon: Icon(Icons.edit_rounded),
-                          ),
-                          onChanged: (value) => splash.setSignature(value),
-                        ),
-                      ),
-                    ],
-                  );
-                },
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 24),
               // ===== 配色方案 =====

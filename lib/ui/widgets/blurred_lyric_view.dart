@@ -181,17 +181,14 @@ class _BlurredLyricPainter extends LyricPainter {
     final distance = (index - playIndex).abs();
     final shouldStaySharp = distance == 0 || (isSelecting && isInAnchorArea);
     if (shouldStaySharp) {
-      // 辉光：当前行先画一层放大模糊的同色副本，再画清晰的原文，
-      // 形成可见的外发光。flutter_lyric 的 painter 不读 textStyle.shadows，
-      // 所以必须在这里用 saveLayer + blur 自己实现。
+      // 辉光：当前行先画一层模糊副本打底，再画清晰原文。只画一层，
+      // 叠加多层会成倍提高亮度导致刺眼。flutter_lyric 的 painter 不读
+      // textStyle.shadows，所以必须在这里用 saveLayer + blur 自行实现。
       if (distance == 0 && glowSigma > 0) {
         final glowPaint = Paint()
-          ..imageFilter = ImageFilter.blur(
-            sigmaX: glowSigma,
-            sigmaY: glowSigma,
-          );
+          ..imageFilter = ImageFilter.blur(sigmaX: glowSigma, sigmaY: glowSigma)
+          ..color = const Color(0x99FFFFFF); // 半透明打底，避免过曝
         canvas.saveLayer(null, glowPaint);
-        super.drawLine(canvas, metric, size, index, isInAnchorArea);
         super.drawLine(canvas, metric, size, index, isInAnchorArea);
         canvas.restore();
       }

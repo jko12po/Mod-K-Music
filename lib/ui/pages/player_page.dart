@@ -24,6 +24,7 @@ import '../../services/performance_settings.dart';
 import '../widgets/audio_effects_sheet.dart';
 import '../widgets/audio_quality_sheet.dart';
 import '../widgets/blurred_lyric_view.dart';
+import '../widgets/slanted_lyric_view.dart';
 import '../widgets/retryable_network_image.dart';
 import '../widgets/playback_speed_sheet.dart';
 import '../widgets/sleep_timer_sheet.dart';
@@ -2483,6 +2484,18 @@ class _LyricViewportState extends State<_LyricViewport> {
     final maxBlurSigma = blurEnabled ? _lyricBlurSigma : 0.0;
     final blurStep = blurEnabled ? _lyricBlurStep : 0.0;
 
+    // 斜排歌词：整体倾斜排列（椒盐/Folia 风格），可在设置里切换
+    if (PerformanceSettings.instance.slantedLyrics) {
+      final active = widget.player.activeLyricIndex;
+      return SlantedLyricView(
+        lyrics: widget.player.lyrics,
+        activeIndex: active < 0 ? 0 : active,
+        tiltDegrees: PerformanceSettings.instance.lyricTilt,
+        glow: PerformanceSettings.instance.glowEnabled,
+        fontSize: mainFontSize,
+      );
+    }
+
     return ExcludeSemantics(
       // 歌词视图高频更新会触发 Windows AXTree 竞态崩溃，排除语义树
       child: BlurredLyricView(
@@ -2490,11 +2503,11 @@ class _LyricViewportState extends State<_LyricViewport> {
         style: lyricStyle,
         maxBlurSigma: maxBlurSigma,
         blurStep: blurStep,
-        // 辉光：当前行外发光（流畅档关闭）
+        // 辉光：轻微外发光。值过大（>6）会把整行字糊成光斑，观感刺眼。
         glowSigma: PerformanceSettings.instance.glowEnabled
             ? (PerformanceSettings.instance.effectLevel.name == 'vivid'
-                  ? 10.0
-                  : 5.0)
+                  ? 3.5
+                  : 2.0)
             : 0.0,
       ),
     );
