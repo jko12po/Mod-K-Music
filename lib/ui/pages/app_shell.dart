@@ -846,35 +846,34 @@ class _LiquidGlassBottomBarState extends State<_LiquidGlassBottomBar>
                     final body = DecoratedBox(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(100),
+                        // 对齐 CurrentMusicX：极低不透明度，让背景透出来，
+                        // 只留一层极淡的雾面 + 细高光边。
                         gradient: isLiquid
                             ? LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
                                 colors: isDark
                                     ? [
-                                        const Color(
-                                          0xFF1E2433,
-                                        ).withValues(alpha: .52),
-                                        const Color(
-                                          0xFF10141D,
-                                        ).withValues(alpha: .36),
+                                        Colors.white.withValues(alpha: .085),
+                                        Colors.white.withValues(alpha: .035),
                                       ]
                                     : [
-                                        Colors.white.withValues(alpha: .52),
-                                        Colors.white.withValues(alpha: .26),
+                                        Colors.white.withValues(alpha: .55),
+                                        Colors.white.withValues(alpha: .32),
                                       ],
                               )
                             : null,
                         color: isLiquid
                             ? null
                             : (isDark ? const Color(0xFF181D28) : Colors.white),
+                        // CurrentMusicX 的高光边很细，过粗会显「厚」。
                         border: Border.all(
                           color: isDark
-                              ? Colors.white.withValues(alpha: .22)
+                              ? Colors.white.withValues(alpha: .14)
                               : (isLiquid
-                                    ? Colors.white.withValues(alpha: .92)
+                                    ? Colors.white.withValues(alpha: .85)
                                     : Colors.black.withValues(alpha: .08)),
-                          width: 1.1,
+                          width: 0.8,
                         ),
                       ),
                       child: Row(
