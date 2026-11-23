@@ -7,6 +7,7 @@ import '../../controllers/theme_controller.dart';
 import '../../services/performance_settings.dart';
 import '../../services/splash_settings.dart';
 import 'splash_settings_page.dart';
+import 'performance_settings_page.dart';
 import '../widgets/toast.dart';
 
 /// 个性化设置页面：全局皮肤配色 + 自定义背景图。
@@ -47,77 +48,16 @@ class _PersonalizationSettingsPageState
                 ],
               ),
               const SizedBox(height: 24),
-              // ===== 性能与特效 =====
-              _SectionHeader(title: '性能与特效'),
-              const SizedBox(height: 8),
-              AnimatedBuilder(
-                animation: PerformanceSettings.instance,
-                builder: (context, _) {
-                  final perf = PerformanceSettings.instance;
-                  return _SettingsCard(
-                    children: [
-                      _EffectLevelSelector(
-                        current: perf.effectLevel,
-                        onChanged: (level) => perf.setEffectLevel(level),
-                      ),
-                      _SettingsSwitchTile(
-                        icon: Icons.speed_rounded,
-                        title: '动画锁定 60 帧',
-                        subtitle: '限制动画刷新率，更省电且不易掉帧',
-                        value: perf.lock60fps,
-                        onChanged: (v) => perf.setLock60fps(v),
-                      ),
-                      _SettingsSwitchTile(
-                        icon: Icons.text_rotation_none_rounded,
-                        title: '斜排歌词',
-                        subtitle: '歌词整体倾斜排列，当前行放大发光',
-                        value: perf.slantedLyrics,
-                        onChanged: (v) => perf.setSlantedLyrics(v),
-                      ),
-                      if (perf.slantedLyrics)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  const Icon(
-                                    Icons.rotate_left_rounded,
-                                    size: 18,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  const Text('倾斜角度'),
-                                  const Spacer(),
-                                  Text('${perf.lyricTilt.toStringAsFixed(1)}°'),
-                                ],
-                              ),
-                              Slider(
-                                value: perf.lyricTilt,
-                                min: -10,
-                                max: 0,
-                                divisions: 20,
-                                label: '${perf.lyricTilt.toStringAsFixed(1)}°',
-                                onChanged: (v) => perf.setLyricTilt(v),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 24),
-              // ===== 开屏（二级页） =====
+              // ===== 性能与特效（二级页） =====
               _SettingsCard(
                 children: [
                   _SettingsTile(
-                    icon: Icons.flutter_dash_rounded,
-                    title: '开屏设置',
-                    subtitle: '壁纸、签名、动画开关',
+                    icon: Icons.auto_awesome_rounded,
+                    title: '性能与特效',
+                    subtitle: '特效档位、60帧、斜排歌词',
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => const SplashSettingsPage(),
+                        builder: (_) => const PerformanceSettingsPage(),
                       ),
                     ),
                   ),

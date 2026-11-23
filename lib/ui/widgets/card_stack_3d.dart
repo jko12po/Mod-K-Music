@@ -19,8 +19,8 @@ class CardStack3D extends StatefulWidget {
     required this.songs,
     required this.onPlay,
     this.onTapCard,
-    this.height = 260,
-    this.visibleCount = 4,
+    this.height = 430,
+    this.visibleCount = 7,
   });
 
   final List<Song> songs;
@@ -193,22 +193,26 @@ class _CardStack3DState extends State<CardStack3D>
   }) {
     final theme = Theme.of(context);
     final size = MediaQuery.sizeOf(context);
-    final cardWidth = math.min(size.width * 0.62, 260.0);
-    final cardHeight = cardWidth * 1.32;
+    // 实测 CurrentMusicX：卡片几乎满宽（559/576 ≈ 97%），两侧只留少量边距。
+    final cardWidth = size.width * 0.80;
+    final cardHeight = cardWidth * 1.30;
 
-    // 每层向右侧后方偏移，形成扇开效果
-    final baseOffsetX = depth * 26.0;
-    final baseOffsetY = depth * -10.0;
-    // 拖拽时，前排卡跟随手指，后排依次递补
+    // 实测：同时可见 7-8 张卡，层叠向右下轻微偏移，形成「扇形摊开」。
+    final baseOffsetX = depth * 15.0;
+    final baseOffsetY = depth * 9.0;
+    // 拖拽时前排跟随手指
     final dragX = progress * cardWidth * 0.9;
-    final dragRotateY = progress * -0.55;
+    final dragRotateY = progress * -0.5;
 
-    // 透视矩阵：Y 轴旋转 + 轻微 Z 轴旋转
+    // 实测倾角 +2.7~+5.8 度（右低左高），取 4 度。
+    final tilt = 4.0 * math.pi / 180;
+
     final matrix = Matrix4.identity()
-      ..setEntry(3, 2, 0.0012)
-      ..translateByDouble(baseOffsetX + dragX, baseOffsetY, 0, 1)
-      ..rotateY(-0.22 + dragRotateY)
-      ..rotateZ(-0.03 + depth * 0.012);
+      ..setEntry(3, 2, 0.0009) // 弱透视，接近近平面叠放
+      ..translateByDouble(baseOffsetX + dragX, baseOffsetY, -depth * 6.0, 1)
+      ..rotateX(-0.10) // 轻微前后俯仰，制造 3D 摊开感
+      ..rotateY(-0.10 + dragRotateY)
+      ..rotateZ(tilt);
 
     final opacity = isFront ? 1.0 : (1 - depth * 0.18).clamp(0.35, 1.0);
 
