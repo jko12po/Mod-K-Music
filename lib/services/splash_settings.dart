@@ -77,8 +77,17 @@ class SplashSettings extends ChangeNotifier {
       final ext = xFile.path.contains('.')
           ? xFile.path.substring(xFile.path.lastIndexOf('.'))
           : '.jpg';
-      final permanentPath = '${docsDir.path}/splash_wallpaper$ext';
+      // 时间戳命名：避免复选同一张图时 FileImage 命中旧缓存不刷新
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+      final permanentPath = '${docsDir.path}/splash_wallpaper_$stamp$ext';
       await source.copy(permanentPath);
+      final previousPath = _wallpaperPath;
+      if (previousPath != null && previousPath != permanentPath) {
+        try {
+          final old = File(previousPath);
+          if (await old.exists()) await old.delete();
+        } catch (_) {}
+      }
       await setWallpaper(permanentPath);
       return true;
     } catch (error) {

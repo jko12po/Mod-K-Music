@@ -157,30 +157,31 @@ class _SplashPageState extends State<SplashPage>
                 bottom: 64,
                 child: FadeTransition(
                   opacity: _fade,
-                  child: Text(
-                    splash.signature,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      color: textColor,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.2,
-                      shadows: [
-                        Shadow(
-                          color: wallpaper != null
-                              ? Colors.black.withValues(alpha: .9)
-                              : theme.colorScheme.primary.withValues(alpha: .6),
-                          blurRadius: 14,
-                          offset: const Offset(0, 2),
-                        ),
-                        Shadow(
-                          color: wallpaper != null
-                              ? Colors.black.withValues(alpha: .7)
-                              : theme.colorScheme.tertiary.withValues(
-                                  alpha: .5,
-                                ),
-                          blurRadius: 28,
-                        ),
+                  child: ShaderMask(
+                    blendMode: BlendMode.srcIn,
+                    shaderCallback: (bounds) => const LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        Color(0xFFFF8FD0),
+                        Color(0xFFB98CFF),
+                        Color(0xFF7FC8FF),
+                        Color(0xFFFFC77F),
                       ],
+                    ).createShader(bounds),
+                    child: Text(
+                      splash.signature,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.4,
+                        // 渐变字本身已上色，发光用同色系弱阴影模拟霓虹
+                        shadows: const [
+                          Shadow(color: Color(0x88B98CFF), blurRadius: 12),
+                          Shadow(color: Color(0x557FC8FF), blurRadius: 24),
+                        ],
+                      ),
                     ),
                   ),
                 ),

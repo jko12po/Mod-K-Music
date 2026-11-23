@@ -76,10 +76,10 @@ class ThemeController extends ChangeNotifier {
   Color get seedColor => _seedColor;
   ThemeMode get themeMode => _themeMode;
   String get themeModeLabel => switch (_themeMode) {
-        ThemeMode.system => '跟随系统',
-        ThemeMode.light => '浅色模式',
-        ThemeMode.dark => '深色模式',
-      };
+    ThemeMode.system => '跟随系统',
+    ThemeMode.light => '浅色模式',
+    ThemeMode.dark => '深色模式',
+  };
   bool get backgroundEnabled => _backgroundEnabled;
   String? get backgroundImagePath => _backgroundImagePath;
   double get backgroundOpacity => _backgroundOpacity;
@@ -278,13 +278,23 @@ class ThemeController extends ChangeNotifier {
     final sourceFile = File(xFile.path);
     if (!await sourceFile.exists()) return false;
 
-    // 复制到应用文档目录，避免临时文件被系统清理
+    // 复制到应用文档目录，避免临时文件被系统清理。
+    // 用时间戳命名，避免扩展名变化或复选同一张图时旧缓存不刷新。
     final docsDir = await getApplicationDocumentsDirectory();
-    final ext = xFile.path.contains('.') 
-        ? xFile.path.substring(xFile.path.lastIndexOf('.')) 
+    final ext = xFile.path.contains('.')
+        ? xFile.path.substring(xFile.path.lastIndexOf('.'))
         : '.jpg';
-    final permanentPath = '${docsDir.path}/bg_custom$ext';
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final permanentPath = '${docsDir.path}/bg_custom_$stamp$ext';
     await sourceFile.copy(permanentPath);
+    // 清理旧背景，避免文档目录堆积
+    final previousPath = _backgroundImagePath;
+    if (previousPath != null && previousPath != permanentPath) {
+      try {
+        final old = File(previousPath);
+        if (await old.exists()) await old.delete();
+      } catch (_) {}
+    }
 
     await setBackgroundImagePath(permanentPath);
     if (!_backgroundEnabled) {

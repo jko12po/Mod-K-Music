@@ -59,6 +59,9 @@ class PlaylistDetailPage extends StatefulWidget {
 class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   static const _pageSize = 50;
 
+  /// 卡片模式：默认关（列表为主），由右上角按钮切换。
+  bool _cardMode = false;
+
   final _scrollController = ScrollController();
   final _searchController = TextEditingController();
   final _songs = <Song>[];
@@ -1258,6 +1261,19 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                             child: const Text('取消'),
                           )
                         else if (!_isSearching) ...[
+                          // 卡片模式切换（对齐 CurrentMusicX 右上角图标）
+                          if (widget.playlist.isLikedPlaylist ||
+                              _isStaticCollection)
+                            IconButton(
+                              tooltip: _cardMode ? '回到列表' : '卡片模式',
+                              onPressed: () =>
+                                  setState(() => _cardMode = !_cardMode),
+                              icon: Icon(
+                                _cardMode
+                                    ? Icons.view_list_rounded
+                                    : Icons.view_agenda_rounded,
+                              ),
+                            ),
                           IconButton(
                             tooltip: '搜索',
                             onPressed: _toggleSearch,
@@ -1385,8 +1401,9 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                       else if (_searchQuery.isNotEmpty &&
                           _filteredSongs.isEmpty)
                         const SliverToBoxAdapter(child: _SearchEmpty()),
-                      // 3D 卡片堆叠：收藏歌单（我喜欢）显示，滑动切歌、点击播放
-                      if ((widget.playlist.isLikedPlaylist ||
+                      // 卡片模式：默认关闭，由右上角按钮切换（对齐 CurrentMusicX）
+                      if (_cardMode &&
+                          (widget.playlist.isLikedPlaylist ||
                               _isStaticCollection) &&
                           _filteredSongs.isNotEmpty)
                         SliverToBoxAdapter(
@@ -1401,7 +1418,7 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                             ),
                           ),
                         ),
-                      if (_filteredSongs.isNotEmpty) ...[
+                      if (!_cardMode && _filteredSongs.isNotEmpty) ...[
                         SliverPadding(
                           padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
                           sliver: SliverList.separated(
