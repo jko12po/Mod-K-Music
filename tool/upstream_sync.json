@@ -1,0 +1,7 @@
+{
+  "repo": "umr-xiaomai/kgka_Music_hl",
+  "baseRef": "42132ff8b8e7e913cee624bc813a32274620233f",
+  "lastMergedAt": "2026-12-16",
+  "notes": "baseRef 是上一次已融合的上游提交；下次运行 tool/merge_upstream.ps1 会自动从该提交到新 master 做三方融合。",
+  "localOnlyPatchesDoc": "tool/merge_upstream_notes.md"
+}
