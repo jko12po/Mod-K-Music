@@ -10,6 +10,7 @@ import '../../controllers/theme_controller.dart';
 import '../../models/music_models.dart';
 import '../../services/music_api.dart';
 import '../../services/search_history_service.dart';
+import '../../services/search_ui_settings.dart';
 import '../widgets/artwork.dart';
 import '../widgets/song_artwork.dart';
 import '../widgets/mini_player.dart';
@@ -53,7 +54,7 @@ class _SearchPageState extends State<SearchPage> {
   Timer? _debounce;
 
   List<SearchHotCategory> _hotCategories = const [];
-  var _hotLoading = true;
+  var _hotLoading = false;
   List<String> _suggestions = const [];
   bool _suggestLoading = false;
   List<Song> _results = const [];
@@ -78,6 +79,10 @@ class _SearchPageState extends State<SearchPage> {
 
   // 搜索历史
   final _historyService = SearchHistoryService();
+  final _searchUi = SearchUiSettings.instance;
+
+  /// 是否展示热搜（设置项，默认开启）。关闭时搜索页不请求也不渲染热搜。
+  bool get _showHotSearch => _searchUi.showHotSearch.value;
   List<String> _searchHistory = const [];
 
   @override
@@ -85,6 +90,7 @@ class _SearchPageState extends State<SearchPage> {
     super.initState();
     _focusNode.requestFocus();
     _focusNode.addListener(_onFocusChanged);
+    _searchUi.showHotSearch.addListener(_onShowHotSearchChanged);
     _loadHotKeywords();
     _loadSearchHistory();
     _controller.addListener(_onTextChanged);
@@ -94,10 +100,17 @@ class _SearchPageState extends State<SearchPage> {
     if (mounted) setState(() {});
   }
 
+  void _onShowHotSearchChanged() {
+    if (!mounted) return;
+    setState(() {});
+    _loadHotKeywords();
+  }
+
   @override
   void dispose() {
     _debounce?.cancel();
     _focusNode.removeListener(_onFocusChanged);
+    _searchUi.showHotSearch.removeListener(_onShowHotSearchChanged);
     _controller.dispose();
     _focusNode.dispose();
     _resultsScrollController.dispose();
@@ -105,6 +118,8 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   Future<void> _loadHotKeywords() async {
+    if (!_showHotSearch || _hotLoading || _hotCategories.isNotEmpty) return;
+    _hotLoading = true;
     try {
       final categories = await widget.api.searchHotKeywords();
       if (mounted) {
@@ -682,7 +697,7 @@ class _SearchPageState extends State<SearchPage> {
     }
 
     if (text.isEmpty) {
-      if (_hotLoading) {
+      if (_showHotSearch && _hotLoading) {
         return const _HotSearchSkeleton();
       }
 
@@ -739,7 +754,7 @@ class _SearchPageState extends State<SearchPage> {
               ),
               const SizedBox(height: 24),
             ],
-            if (_hotCategories.isNotEmpty) ...[
+            if (_showHotSearch && _hotCategories.isNotEmpty) ...[
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -813,7 +828,7 @@ class _SearchPageState extends State<SearchPage> {
             ),
             const SizedBox(height: 24),
           ],
-          if (_hotCategories.isEmpty)
+          if (!_showHotSearch || _hotCategories.isEmpty)
             const SizedBox.shrink()
           else
             // 热搜面板内部使用 Column + Expanded 结构，
@@ -1573,14 +1588,48 @@ class _SearchResults extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              MarqueeText(
-                                text: song.title,
-                                style: Theme.of(context).textTheme.titleSmall
-                                    ?.copyWith(
-                                      color: active ? activeColor : null,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14.5,
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: MarqueeText(
+                                      text: song.title,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.titleSmall?.copyWith(
+                                        color: active ? activeColor : null,
+                                        fontWeight: FontWeight.w700,
+                                        fontSize: 14.5,
+                                      ),
                                     ),
+                                  ),
+                                  if (song.needsVip) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                        vertical: 1,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colorScheme.error.withValues(
+                                          alpha: .16,
+                                        ),
+                                        borderRadius: BorderRadius.circular(4),
+                                      ),
+                                      child: Text(
+                                        'VIP',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall
+                                            ?.copyWith(
+                                              color: colorScheme.error,
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 10,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                               const SizedBox(height: 4),
                               Text(
@@ -1614,9 +1663,11 @@ class _SearchResults extends StatelessWidget {
                             ),
                             visualDensity: VisualDensity.compact,
                           ),
-                        if (!isExternal)
-                          IconButton(
-                            tooltip: '更多',
+                        // 三点菜单对全部源开放：网易云歌曲自 PR #192 起可播
+                        // 可下载（wyy /song/url 解析），不再「仅支持播放」。
+                        // 收藏按钮保留仅酷狗：依赖酷狗账号收藏体系。
+                        IconButton(
+                          tooltip: '更多',
                             onPressed: () {
                               showSongActionSheet(
                                 context: context,
@@ -1631,20 +1682,22 @@ class _SearchResults extends StatelessWidget {
                                       song: song,
                                     ),
                                   ),
-                                  SongSheetAction(
-                                    icon: Icons.playlist_add_rounded,
-                                    title: '添加到歌单',
-                                    onTap: () => showAddToPlaylistSheet(
-                                      context: context,
-                                      auth: auth,
-                                      song: song,
+                                  if (!isExternal) ...[
+                                    SongSheetAction(
+                                      icon: Icons.playlist_add_rounded,
+                                      title: '添加到歌单',
+                                      onTap: () => showAddToPlaylistSheet(
+                                        context: context,
+                                        auth: auth,
+                                        song: song,
+                                      ),
                                     ),
-                                  ),
-                                  SongSheetAction(
-                                    icon: Icons.person_rounded,
-                                    title: '查看歌手',
-                                    onTap: () => onViewArtist(song),
-                                  ),
+                                    SongSheetAction(
+                                      icon: Icons.person_rounded,
+                                      title: '查看歌手',
+                                      onTap: () => onViewArtist(song),
+                                    ),
+                                  ],
                                   SongSheetAction(
                                     icon: Icons.info_outline_rounded,
                                     title: '详细信息',
@@ -1675,32 +1728,6 @@ class _SearchResults extends StatelessWidget {
                             },
                             icon: const Icon(Icons.more_horiz_rounded),
                             visualDensity: VisualDensity.compact,
-                          ),
-                        if (isExternal)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: colorScheme.outlineVariant.withValues(
-                                  alpha: .5,
-                                ),
-                                borderRadius: BorderRadius.circular(AppRadius.xs),
-                              ),
-                              child: Text(
-                                song.source == SongSource.netease
-                                    ? '网易云'
-                                    : '外部',
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(
-                                      color: colorScheme.onSurfaceVariant,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                              ),
-                            ),
                           ),
                       ],
                     ),

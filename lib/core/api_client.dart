@@ -36,10 +36,40 @@ class ApiClient {
   /// 用于跨平台 API 调用（如网易云 API、酷狗搜索提示）。
   Future<dynamic> getRaw(Uri uri, {Map<String, String>? headers}) {
     return _sendWithRetry(
-      () => _client.get(
-        uri,
-        headers: {'Accept': 'application/json', ...?headers},
-      ),
+      () => _client.get(uri, headers: {
+        'Accept': 'application/json',
+        ...?headers,
+      }),
+      updateSession: false,
+    );
+  }
+
+  /// 直接请求外部 URI 并保留外层结构（不剥离 `data`）。
+  ///
+  /// 用于需要读取响应状态码/元数据的跨平台接口（如网易云 `/song/url`
+  /// 的 `code` 与 `data`）。不附带酷狗 session 头，不会影响本应用登录态。
+  Future<dynamic> getRawEnvelope(Uri uri, {Map<String, String>? headers}) {
+    return _sendWithRetry(
+      () => _client.get(uri, headers: {
+        'Accept': 'application/json',
+        ...?headers,
+      }),
+      unwrap: false,
+      updateSession: false,
+    );
+  }
+
+  /// GET 并保留响应外层结构（不剥离 `data`）。
+  ///
+  /// 分页接口（如 `/artist/albums`）的总数/总页数与列表同级，被
+  /// [unwrapData] 剥离后就读取不到分页元数据。
+  Future<dynamic> getEnvelope(
+    String path, [
+    Map<String, Object?> query = const {},
+  ]) {
+    return _sendWithRetry(
+      () => _client.get(AppConfig.apiUri(path, query), headers: _headers),
+      unwrap: false,
     );
   }
 
@@ -83,6 +113,8 @@ class ApiClient {
   Future<dynamic> _sendWithRetry(
     Future<http.Response> Function() request, {
     int maxRetries = 2,
+    bool unwrap = true,
+    bool updateSession = true,
   }) async {
     for (var attempt = 0; attempt <= maxRetries; attempt++) {
       try {
@@ -92,7 +124,11 @@ class ApiClient {
           await Future.delayed(Duration(milliseconds: 500 * (1 << attempt)));
           continue;
         }
-        return await _processResponse(response);
+        return await _processResponse(
+          response,
+          unwrap: unwrap,
+          updateSession: updateSession,
+        );
       } on http.ClientException {
         // 网络连接异常（连接超时、断网等），重试
         if (attempt < maxRetries) {
@@ -117,8 +153,14 @@ class ApiClient {
   }
 
   /// 处理响应：更新 sessionId、校验状态码、解码 JSON。
-  Future<dynamic> _processResponse(http.Response response) {
-    final responseSessionId = response.headers['x-kg-session-id'];
+  Future<dynamic> _processResponse(
+    http.Response response, {
+    bool unwrap = true,
+    bool updateSession = true,
+  }) {
+    final responseSessionId = updateSession
+        ? response.headers['x-kg-session-id']
+        : null;
     if (responseSessionId != null && responseSessionId.isNotEmpty) {
       sessionId = responseSessionId;
     }
@@ -130,7 +172,7 @@ class ApiClient {
     }
     try {
       final decoded = jsonDecode(response.body);
-      return Future.value(unwrapData(decoded));
+      return Future.value(unwrap ? unwrapData(decoded) : decoded);
     } on FormatException {
       return Future.value(response.body);
     }

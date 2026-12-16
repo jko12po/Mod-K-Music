@@ -469,6 +469,7 @@ class Song {
     this.artists = const [],
     this.isCloudDrive = false,
     this.source = SongSource.kugou,
+    this.needsVip = false,
   });
 
   final String id;
@@ -479,6 +480,13 @@ class Song {
   final String? albumAudioId;
   final String? albumName;
   final String? coverUrl;
+
+  /// 该曲是否需要账号权益（VIP/付费）才能获取完整音频。
+  ///
+  /// 目前仅网易云源填充（网易 fee：1=VIP 曲，4=付费专辑，8=免费无版权
+  /// 视为不可用而非 VIP）：UI 在列表条目上显示「VIP」角标，下载/播放
+  /// 前即可预判。酷狗源的费用语义不同，保持 false。
+  final bool needsVip;
   final Duration? duration;
 
   /// 发行日期（精确到日）。
@@ -940,6 +948,7 @@ class Song {
       artists: artists,
       isCloudDrive: isCloudDrive,
       source: source,
+      needsVip: needsVip,
     );
   }
 
@@ -966,6 +975,7 @@ class Song {
         // 音源必须持久化：否则重启后网易云/本地歌曲会被当成酷狗歌曲，
         // 恢复队列后点「下一首」拿不到播放地址，表现为无法切歌。
         'source': source.name,
+        if (needsVip) 'needsVip': true,
       };
 
   factory Song.fromCache(Map<String, dynamic> json) {
@@ -995,6 +1005,7 @@ class Song {
         (value) => value.name == cachedSource,
         orElse: () => SongSource.kugou,
       ),
+      needsVip: json['needsVip'] == true,
     );
   }
 }
@@ -2356,6 +2367,7 @@ class NetEaseSong {
     required this.album,
     required this.duration,
     this.publishTime,
+    this.fee,
   });
 
   final int id;
@@ -2363,6 +2375,13 @@ class NetEaseSong {
   final List<NetEaseArtist> artists;
   final NetEaseAlbum album;
   final Duration duration;
+
+  /// 网易云收费类型：0=免费，1=VIP，4=需购买专辑，8=免费但无版权。
+  final int? fee;
+
+  /// 是否需要账号权益才有完整音频（fee 为 1/4 时）。fee=8 是无版权，
+  /// 表现是解析不到完整 URL（neteaseSongUrl 返回 null），不用 VIP 标。
+  bool get needsVip => fee == 1 || fee == 4;
 
   /// 发行时间（毫秒时间戳）。
   ///
@@ -2388,6 +2407,7 @@ class NetEaseSong {
           .where((a) => a.name.isNotEmpty)
           .toList(),
       source: SongSource.netease,
+      needsVip: needsVip,
     );
   }
 
@@ -2403,6 +2423,8 @@ class NetEaseSong {
       album: NetEaseAlbum.fromJson(asMap(json['al'])),
       duration: durationFromMilliseconds(json['dt']) ?? Duration.zero,
       publishTime: asInt(json['publishTime']),
+      // 详情接口的 fee 在歌曲层；部分代理也放到 privilege.fee，两处都认。
+      fee: asInt(json['fee']) ?? asInt(asMap(json['privilege'])['fee']),
     );
   }
 }
@@ -2526,6 +2548,25 @@ class ArtistAlbum {
       intro: asString(json['intro']),
     );
   }
+}
+
+/// 歌手专辑分页结果。
+///
+/// 分页是否结束由接口元数据（`total` / `extra.page_total`）判定，不能用
+/// 「过滤后的条目数 == pageSize」：一页里混入缺少 album_id 的脏数据时，
+/// 过滤后的数量会小于 pageSize，真实存在的下一页被提前截断。
+class ArtistAlbumPage {
+  const ArtistAlbumPage({
+    this.albums = const [],
+    this.hasMore = false,
+    this.total,
+  });
+
+  final List<ArtistAlbum> albums;
+  final bool hasMore;
+
+  /// 专辑总数（接口未提供时为 null）。
+  final int? total;
 }
 
 /// 专辑详情（`/album/detail`）。
