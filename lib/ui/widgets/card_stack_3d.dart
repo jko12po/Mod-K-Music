@@ -1,18 +1,16 @@
-import 'dart:math' as math;
+﻿import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../../models/music_models.dart';
 import 'song_artwork.dart';
 
-/// 3D 立体卡片堆叠：专辑封面像一叠扑克牌斜着扇开。
+/// 3D 唱片架：一叠实体唱片盒前后叠压，像摆在架子上的收藏。
 ///
-/// 用于「我的收藏」页顶部：左右滑动切换歌曲，点中间的卡直接播放。
-///
-/// 视觉要点：
-/// - 透视：`Matrix4.setEntry(3, 2, 0.0012)` 制造近大远小
-/// - 扇开：每张卡按序号做 Y 轴旋转 + X 偏移，越靠后越偏右、越模糊
-/// - 景深：后排卡片叠一层白色/背景色遮罩模拟空气感
+/// 要点：
+/// - 卡片**直立**，只做很轻的侧倾/透视，不再向后躺倒
+/// - 靠「缩放 + 上移 + 柔和投影」制造纵深，而不是夸张旋转
+/// - 深色哑光盒身 + 极细亮边 + 封面斜向反光，避免廉价金属感
 class CardStack3D extends StatefulWidget {
   const CardStack3D({
     super.key,
@@ -20,17 +18,12 @@ class CardStack3D extends StatefulWidget {
     required this.onPlay,
     this.onTapCard,
     this.height = 430,
-    this.visibleCount = 7,
+    this.visibleCount = 6,
   });
 
   final List<Song> songs;
-
-  /// 点击最前面的卡片时触发（通常直接播放）。
   final ValueChanged<Song> onPlay;
-
-  /// 点击后排卡片时触发（可选，通常用于把该卡滑到最前）。
   final ValueChanged<Song>? onTapCard;
-
   final double height;
   final int visibleCount;
 
@@ -43,9 +36,16 @@ class _CardStack3DState extends State<CardStack3D>
   late final AnimationController _controller;
   double _dragOffset = 0;
   bool _animating = false;
-
-  /// 内部独立维护卡片顺序，避免修改外部传入的歌曲列表。
   late final List<Song> _order = List<Song>.from(widget.songs);
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+    )..addListener(() => setState(() {}));
+  }
 
   @override
   void didUpdateWidget(covariant CardStack3D oldWidget) {
@@ -55,15 +55,6 @@ class _CardStack3DState extends State<CardStack3D>
         ..clear()
         ..addAll(widget.songs);
     }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 280),
-    )..addListener(() => setState(() {}));
   }
 
   @override
@@ -80,27 +71,43 @@ class _CardStack3DState extends State<CardStack3D>
     final target = forward ? -1.0 : 1.0;
     final start = _dragOffset;
     _controller.reset();
-    final animation = Tween<double>(
+    final anim = Tween<double>(
       begin: start,
       end: target,
     ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
-    void listener() {
-      setState(() => _dragOffset = animation.value);
-    }
-
+    void listener() => setState(() => _dragOffset = anim.value);
     _controller.addListener(listener);
     _controller.forward().whenComplete(() {
       _controller.removeListener(listener);
       _dragOffset = 0;
       _animating = false;
       if (forward) {
-        // 第一张移到末尾
-        final first = _order.removeAt(0);
-        _order.add(first);
+        _order.add(_order.removeAt(0));
       } else {
-        final last = _order.removeLast();
-        _order.insert(0, last);
+        _order.insert(0, _order.removeLast());
       }
+      if (mounted) {
+        setState(() {});
+        // 滑到哪张就播哪张：翻牌结束后自动播放当前最前面的那首。
+        if (_order.isNotEmpty) widget.onPlay(_order.first);
+      }
+    });
+  }
+
+  void _springBack() {
+    if (_animating) return;
+    _animating = true;
+    final start = _dragOffset;
+    _controller.reset();
+    final anim = Tween<double>(
+      begin: start,
+      end: 0,
+    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
+    void listener() => setState(() => _dragOffset = anim.value);
+    _controller.addListener(listener);
+    _controller.forward().whenComplete(() {
+      _controller.removeListener(listener);
+      _animating = false;
       if (mounted) setState(() {});
     });
   }
@@ -123,98 +130,92 @@ class _CardStack3DState extends State<CardStack3D>
     }
 
     final visible = math.min(widget.visibleCount, _count);
-    final cards = <Widget>[];
-    // 从后往前画，保证最前面的卡在最上层
-    for (var depth = visible - 1; depth >= 0; depth--) {
-      final song = _order[depth % _count];
-      final isFront = depth == 0;
-      cards.add(
-        _buildCard(
-          context: context,
-          song: song,
-          depth: depth,
-          isFront: isFront,
-          progress: _dragOffset,
-        ),
-      );
-    }
 
     return SizedBox(
       height: widget.height,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onHorizontalDragUpdate: (details) {
-          if (_animating) return;
-          setState(() => _dragOffset += details.delta.dx / 240);
-        },
-        onHorizontalDragEnd: (details) {
-          if (_animating) return;
-          final velocity = details.velocity.pixelsPerSecond.dx;
-          if (_dragOffset < -0.25 || velocity < -300) {
-            _commitSwipe(forward: true);
-          } else if (_dragOffset > 0.25 || velocity > 300) {
-            _commitSwipe(forward: false);
-          } else {
-            _springBack();
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final cards = <Widget>[];
+          // 从后往前画：最前面的最后画（压在最上层）
+          for (var depth = visible - 1; depth >= 0; depth--) {
+            final song = _order[depth % _count];
+            cards.add(
+              _buildCard(
+                context,
+                song,
+                depth,
+                depth == 0,
+                constraints.maxWidth,
+              ),
+            );
           }
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragUpdate: (d) {
+              if (_animating) return;
+              setState(() => _dragOffset += d.delta.dx / 240);
+            },
+            onHorizontalDragEnd: (d) {
+              if (_animating) return;
+              final v = d.velocity.pixelsPerSecond.dx;
+              if (_dragOffset < -0.22 || v < -250) {
+                _commitSwipe(forward: true);
+              } else if (_dragOffset > 0.22 || v > 250) {
+                _commitSwipe(forward: false);
+              } else {
+                _springBack();
+              }
+            },
+            child: Stack(alignment: Alignment.center, children: cards),
+          );
         },
-        child: Stack(alignment: Alignment.center, children: cards),
       ),
     );
   }
 
-  void _springBack() {
-    if (_animating) return;
-    _animating = true;
-    final start = _dragOffset;
-    _controller.reset();
-    final animation = Tween<double>(
-      begin: start,
-      end: 0,
-    ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic));
-    void listener() {
-      setState(() => _dragOffset = animation.value);
-    }
-
-    _controller.addListener(listener);
-    _controller.forward().whenComplete(() {
-      _controller.removeListener(listener);
-      _animating = false;
-      if (mounted) setState(() {});
-    });
-  }
-
-  Widget _buildCard({
-    required BuildContext context,
-    required Song song,
-    required int depth,
-    required bool isFront,
-    required double progress,
-  }) {
-    final theme = Theme.of(context);
-    final size = MediaQuery.sizeOf(context);
-    // 实测 CurrentMusicX：卡片几乎满宽（559/576 ≈ 97%），两侧只留少量边距。
-    final cardWidth = size.width * 0.80;
+  Widget _buildCard(
+    BuildContext context,
+    Song song,
+    int depth,
+    bool isFront,
+    double availableWidth,
+  ) {
+    final width = math.max(120.0, availableWidth);
+    // 前面的卡片大、后面的小：这是「架子有纵深」的第一层信息。
+    final cardWidth = width * (isFront ? 0.68 : 0.60);
     final cardHeight = cardWidth * 1.30;
 
-    // 实测：同时可见 7-8 张卡，层叠向右下轻微偏移，形成「扇形摊开」。
-    final baseOffsetX = depth * 15.0;
-    final baseOffsetY = depth * 9.0;
-    // 拖拽时前排跟随手指
-    final dragX = progress * cardWidth * 0.9;
-    final dragRotateY = progress * -0.5;
-
-    // 实测倾角 +2.7~+5.8 度（右低左高），取 4 度。
-    final tilt = 4.0 * math.pi / 180;
+    // 斜向唱片架：参考 CurrentMusicX 的「深度缎带」。
+    //
+    // 之前每层只错开 3px，6 张叠起来几乎完全重合，所以看着就是一张卡
+    // 后面糊了层阴影 —— 「3D 感不足」的根因。真实唱片架的关键是：
+    //   ① 每层沿对角线**大幅**错开（横向 ~9%、纵向 ~7% 卡宽）
+    //   ② 每层绕 Y 轴转一点，越靠后转得越多（像扇形摊开）
+    //   ③ 越靠后越暗、越透明，形成明确的层次
+    //   ④ 后层先画，前层压在上面，且有真实投影落在下一张上
+    final side = depth.isEven ? -1.0 : 1.0;
+    final step = (depth + 1) ~/ 2;
+    // 对角线铺开：横向为主，纵向略小，形成斜向排布的架子。
+    final dx = side * step * cardWidth * 0.085;
+    final dy = -depth * cardHeight * 0.062;
+    // 透视：越靠后越远（负 z），配合 rotateY 形成「摊开」的观感。
+    final dz = -depth * cardWidth * 0.14;
+    final angle = side * step * 0.13;
+    final dragX = _dragOffset * cardWidth * 0.9;
 
     final matrix = Matrix4.identity()
-      ..setEntry(3, 2, 0.0009) // 弱透视，接近近平面叠放
-      ..translateByDouble(baseOffsetX + dragX, baseOffsetY, -depth * 6.0, 1)
-      ..rotateX(-0.10) // 轻微前后俯仰，制造 3D 摊开感
-      ..rotateY(-0.10 + dragRotateY)
-      ..rotateZ(tilt);
+      ..setEntry(3, 2, 0.0015)
+      ..translateByDouble(dx + dragX, dy, dz, 1)
+      ..rotateY(-angle)
+      ..rotateZ(-side * 0.02)
+      ..scaleByDouble(
+        1.0 - depth * 0.028,
+        1.0 - depth * 0.028,
+        1.0,
+        1.0,
+      );
 
-    final opacity = isFront ? 1.0 : (1 - depth * 0.18).clamp(0.35, 1.0);
+    final opacity = isFront ? 1.0 : (0.88 - depth * 0.10).clamp(0.35, 1.0);
 
     return Transform(
       transform: matrix,
@@ -223,95 +224,174 @@ class _CardStack3DState extends State<CardStack3D>
         opacity: opacity,
         child: GestureDetector(
           onTap: () {
-            if (isFront) {
-              widget.onPlay(song);
-            } else {
-              widget.onTapCard?.call(song);
-              // 把被点的卡滑到最前
-              for (var i = 0; i < depth; i++) {
-                _commitSwipe(forward: false);
-              }
-            }
+            // 点哪张就播哪张：不再要求「必须先翻到最前面」。
+            widget.onTapCard?.call(song);
+            widget.onPlay(song);
           },
-          child: Container(
+          child: _CdCase(
+            song: song,
             width: cardWidth,
             height: cardHeight,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
-              // 银色金属边框
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  const Color(0xFFE8E8EC),
-                  const Color(0xFFB8B8C0),
-                  const Color(0xFFDCDCE2),
-                  const Color(0xFF9A9AA4),
-                ],
-                stops: const [0, 0.35, 0.7, 1],
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isFront ? 0.35 : 0.2),
-                  blurRadius: isFront ? 28 : 14,
-                  offset: Offset(6, depth * 4 + 10),
+            isFront: isFront,
+            depth: depth,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 实体唱片盒：深色哑光盒身 + 细亮边 + 封面斜向反光 + 底部信息条。
+class _CdCase extends StatelessWidget {
+  const _CdCase({
+    required this.song,
+    required this.width,
+    required this.height,
+    required this.isFront,
+    required this.depth,
+  });
+
+  final Song song;
+  final double width;
+  final double height;
+  final bool isFront;
+  final int depth;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final radius = BorderRadius.circular(16);
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF2C2C34), Color(0xFF17171C), Color(0xFF101014)],
+          stops: [0, 0.55, 1],
+        ),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: isFront ? .16 : .08),
+          width: 1,
+        ),
+        boxShadow: [
+          // 主投影：往前下方压出实体厚度。前层投影更重、更远，
+          // 这样才会「压」在下一张卡上，架子才有实体的堆叠感。
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isFront ? .52 : .34),
+            blurRadius: isFront ? 30 : 18,
+            spreadRadius: isFront ? -2 : -4,
+            offset: Offset(0, isFront ? 20 : 12),
+          ),
+          // 接触阴影：贴着卡片底边的一圈极短投影，
+          // 让卡片像「立」在架子上，而不是飘着。
+          BoxShadow(
+            color: Colors.black.withValues(alpha: .30),
+            blurRadius: 4,
+            spreadRadius: -1,
+            offset: const Offset(0, 3),
+          ),
+          // 顶部细高光，模拟塑料壳边缘反光
+          BoxShadow(
+            color: Colors.white.withValues(alpha: .06),
+            blurRadius: 1,
+            spreadRadius: 0,
+            offset: const Offset(0, 1),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.all(7),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            SongArtwork(song: song, size: width, borderRadius: 10),
+            // 封面玻璃反光：左上到右下的斜向亮带
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Colors.white.withValues(alpha: .18),
+                    Colors.white.withValues(alpha: .02),
+                    Colors.transparent,
+                    Colors.white.withValues(alpha: .05),
+                  ],
+                  stops: const [0, 0.28, 0.62, 1],
                 ),
-              ],
+              ),
             ),
-            padding: const EdgeInsets.all(5),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  SongArtwork(song: song, size: cardWidth, borderRadius: 14),
-                  // 底部渐变遮罩，让歌名可读
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: Container(
-                      padding: const EdgeInsets.fromLTRB(12, 28, 12, 12),
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.transparent,
-                            Colors.black.withValues(alpha: 0.72),
-                          ],
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            song.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            song.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: Colors.white.withValues(alpha: 0.75),
-                            ),
-                          ),
-                        ],
-                      ),
+            // 左侧书脊：一条很细的深色竖条 + 亮线
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: 5,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [
+                      Colors.black.withValues(alpha: .42),
+                      Colors.black.withValues(alpha: .06),
+                    ],
+                  ),
+                  border: Border(
+                    right: BorderSide(
+                      color: Colors.white.withValues(alpha: .10),
                     ),
                   ),
-                ],
+                ),
               ),
             ),
-          ),
+            // 底部信息条
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(10, 26, 10, 9),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: .80),
+                    ],
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      song.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      song.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: Colors.white.withValues(alpha: .72),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

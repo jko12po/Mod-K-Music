@@ -1,13 +1,24 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../../services/splash_settings.dart';
+import '../widgets/handwriting_signature.dart';
 
-/// 开屏动画：Logo 缩放 + 淡入，约 1.2 秒后进入主界面。
-///
-/// 用 AnimatedController 而非循环动画，结束后即释放，避免常驻 Ticker 耗电。
+const _sigGradient = LinearGradient(
+  begin: Alignment.centerLeft,
+  end: Alignment.centerRight,
+  colors: [
+    Color(0xFFFF9BD5),
+    Color(0xFFC48CFF),
+    Color(0xFF8FD0FF),
+    Color(0xFFFFD18F),
+  ],
+);
+
+/// 开屏：中央真人手写签名（逐笔描出），壁纸铺底。
 class SplashPage extends StatefulWidget {
   const SplashPage({super.key, required this.child, this.onDone});
 
@@ -21,39 +32,51 @@ class SplashPage extends StatefulWidget {
 class _SplashPageState extends State<SplashPage>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
-  bool _done = false;
+  final Completer<void> _sigDone = Completer<void>();
+  bool _navigated = false;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    );
-    final scale = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutBack,
-    );
-    final fade = CurvedAnimation(
-      parent: _controller,
-      curve: const Interval(0, 0.5, curve: Curves.easeOut),
-    );
-    _scale = scale;
-    _fade = fade;
-    _controller.forward();
+      duration: const Duration(milliseconds: 1600),
+    )..forward();
+    if (SplashSettings.instance.signature.trim().isEmpty) {
+      Future<void>.delayed(const Duration(milliseconds: 1200), _markSigDone);
+    }
     unawaited(_goNext());
   }
 
-  late final Animation<double> _scale;
-  late final Animation<double> _fade;
+  void _markSigDone() {
+    if (!_sigDone.isCompleted) _sigDone.complete();
+  }
 
   Future<void> _goNext() async {
-    // 动画与最小展示时间取较长者，避免闪一下就没。
-    await Future<void>.delayed(const Duration(milliseconds: 1300));
-    if (!mounted || _done) return;
-    _done = true;
+    // 必须等签名**一笔一划写完**才进 App —— 这里不允许任何超时兜底。
+    //
+    // 之前用的是 Future.any([签名完成, 6 秒超时])：签名稍慢一点就会被
+    // 6 秒超时抢先，直接跳进 App，字还没写完 —— 这就是「没写完也调走」的根因。
+    // 现在只等 _sigDone，写完才走。写多久就等多久。
+    await _sigDone.future;
+    // 再停留一小会儿，让人看清写完的整幅字。
+    await Future<void>.delayed(const Duration(milliseconds: 380));
+    if (!mounted || _navigated) return;
+    _navigated = true;
     widget.onDone?.call();
-    Navigator.of(context).replacementPage(widget.child);
+    Navigator.of(
+      context,
+    ).pushReplacement(MaterialPageRoute(builder: (_) => widget.child));
+  }
+
+  /// 点击开屏任意位置直接跳过，不用等动画。
+  void _skipNow() {
+    if (_navigated) return;
+    _navigated = true;
+    widget.onDone?.call();
+    Navigator.of(
+      context,
+    ).pushReplacement(MaterialPageRoute(builder: (_) => widget.child));
   }
 
   @override
@@ -67,134 +90,118 @@ class _SplashPageState extends State<SplashPage>
     final theme = Theme.of(context);
     final splash = SplashSettings.instance;
     final wallpaper = splash.hasWallpaper ? File(splash.wallpaperPath!) : null;
-    final textColor = wallpaper != null
-        ? Colors.white
-        : theme.colorScheme.onSurface;
+    final signature = splash.signature.trim();
+    final count = signature.characters.length;
+    final width = MediaQuery.sizeOf(context).width;
+    final fontSize = math.min(
+      78.0,
+      (width - 56) / math.max(count, 1) * 1.25,
+    );
 
     return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          image: wallpaper != null
-              ? DecorationImage(
-                  image: FileImage(wallpaper),
-                  fit: BoxFit.cover,
-                  colorFilter: ColorFilter.mode(
-                    Colors.black.withValues(alpha: 0.35),
-                    BlendMode.darken,
-                  ),
-                )
-              : null,
-          gradient: wallpaper == null
-              ? LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [
-                    theme.colorScheme.primaryContainer,
-                    theme.colorScheme.surface,
-                    theme.colorScheme.tertiaryContainer,
-                  ],
-                )
-              : null,
-        ),
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: _skipNow,
         child: Stack(
-          alignment: Alignment.center,
+          fit: StackFit.expand,
           children: [
-            // Logo 组：居中
-            Center(
-              child: FadeTransition(
-                opacity: _fade,
-                child: ScaleTransition(
-                  scale: _scale,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 96,
-                        height: 96,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            colors: [
-                              theme.colorScheme.primary,
-                              theme.colorScheme.tertiary,
-                            ],
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: theme.colorScheme.primary.withValues(
-                                alpha: .35,
-                              ),
-                              blurRadius: 32,
-                              spreadRadius: 6,
-                            ),
-                          ],
-                        ),
-                        child: Icon(
-                          Icons.music_note_rounded,
-                          size: 52,
-                          color: theme.colorScheme.onPrimary,
-                        ),
+          // 背景：壁纸或渐变
+          Container(
+            decoration: BoxDecoration(
+              image: wallpaper != null
+                  ? DecorationImage(
+                      image: FileImage(wallpaper),
+                      fit: BoxFit.cover,
+                      colorFilter: ColorFilter.mode(
+                        Colors.black.withValues(alpha: 0.30),
+                        BlendMode.darken,
                       ),
-                      const SizedBox(height: 20),
-                      Text(
-                        'KA Music',
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 1.5,
-                          color: textColor,
-                        ),
-                      ),
-                    ],
-                  ),
+                    )
+                  : null,
+              gradient: wallpaper == null
+                  ? const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color(0xFF1A1033),
+                        Color(0xFF0D0A1A),
+                        Color(0xFF1F0F2E),
+                      ],
+                    )
+                  : null,
+            ),
+          ),
+
+          // 中央：真人手写签名（逐笔描出）
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: SizedBox(
+                height: math.max(fontSize * 1.7, 90),
+                width: double.infinity,
+                child: HandwritingSignature(
+                  text: signature,
+                  fontSize: fontSize,
+                  gradient: _sigGradient,
+                  onDone: _markSigDone,
                 ),
               ),
             ),
-            // 签名：独立居中，固定在屏幕底部，带辉光
-            if (splash.signature.trim().isNotEmpty)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 64,
-                child: FadeTransition(
-                  opacity: _fade,
-                  child: ShaderMask(
-                    blendMode: BlendMode.srcIn,
-                    shaderCallback: (bounds) => const LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [
-                        Color(0xFFFF8FD0),
-                        Color(0xFFB98CFF),
-                        Color(0xFF7FC8FF),
-                        Color(0xFFFFC77F),
+          ),
+
+          // 底部小 Logo
+          Positioned(
+            bottom: 56,
+            left: 0,
+            right: 0,
+            child: FadeTransition(
+              opacity: CurvedAnimation(
+                parent: _controller,
+                curve: const Interval(0.6, 1.0),
+              ),
+              child: Column(
+                children: [
+                  // 开屏底部：App 呆萌小人（与应用图标同款）
+                  Container(
+                    width: 72,
+                    height: 72,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: .35),
+                        width: 1.2,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: .35),
+                          blurRadius: 18,
+                          offset: const Offset(0, 6),
+                        ),
                       ],
-                    ).createShader(bounds),
-                    child: Text(
-                      splash.signature,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.4,
-                        // 渐变字本身已上色，发光用同色系弱阴影模拟霓虹
-                        shadows: const [
-                          Shadow(color: Color(0x88B98CFF), blurRadius: 12),
-                          Shadow(color: Color(0x557FC8FF), blurRadius: 24),
-                        ],
+                    ),
+                    child: ClipOval(
+                      child: Image.asset(
+                        'lib/assets/logo.png',
+                        fit: BoxFit.cover,
+                        filterQuality: FilterQuality.medium,
                       ),
                     ),
                   ),
-                ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'KA Music',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: Colors.white.withValues(alpha: .45),
+                      letterSpacing: 2,
+                    ),
+                  ),
+                ],
               ),
+            ),
+          ),
           ],
         ),
       ),
     );
-  }
-}
-
-extension _SplashNav on NavigatorState {
-  void replacementPage(Widget page) {
-    pushReplacement(MaterialPageRoute(builder: (_) => page));
   }
 }

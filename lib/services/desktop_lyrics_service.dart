@@ -126,12 +126,17 @@ class DesktopLyricsService {
     }
   }
 
-  Future<bool> show({required String title, required String artist}) async {
+  Future<bool> show({
+    required String title,
+    required String artist,
+    String? coverUrl,
+  }) async {
     if (!isSupportedPlatform) return false;
     try {
       await _channel.invokeMethod<void>('show', {
         'title': title,
         'artist': artist,
+        'cover_url': coverUrl ?? '',
       });
       return true;
     } on PlatformException {

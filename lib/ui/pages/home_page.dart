@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -19,6 +19,7 @@ import '../../services/cache_service.dart';
 import '../../services/music_api.dart';
 import '../widgets/app_update_widgets.dart';
 import '../widgets/artwork.dart';
+import '../widgets/song_artwork.dart';
 import '../widgets/now_playing_badge.dart';
 import '../widgets/song_action_sheets.dart';
 import '../widgets/toast.dart';
@@ -206,6 +207,20 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  /// 首屏封面预取。
+  ///
+  /// 之前封面是「谁滚到谁去下载」，所以进首页能看到明显的逐张出图。
+  /// 数据一到手就并行预热首屏那几张，等用户看到时基本已命中缓存。
+  void _precacheFirstScreen(_HomeData data) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      precacheSongCovers(context, [
+        ...data.daily.songs.take(8),
+        ...data.topSongs.take(8),
+      ]);
+    });
+  }
+
   /// 后台静默刷新首页数据。
   ///
   /// 先从缓存显示（已在 initState/_tryRestoreFromCache 中完成），
@@ -232,6 +247,7 @@ class _HomePageState extends State<HomePage> {
       _cachedData = data;
       // 先触发自启播放，避免缓存写入失败（磁盘异常等）连带影响自动播放。
       unawaited(_checkAndAutoPlay(data));
+      _precacheFirstScreen(data);
       await widget.cache.write('cache_home', {
         'daily': data.daily.toCache(),
         'playlists': data.playlists.map((p) => p.toCache()).toList(),
@@ -698,6 +714,7 @@ class _HomePageState extends State<HomePage> {
                               visible: _sectionIndex == 0,
                               child: Column(
                                 children: [
+
                                   _SongSection(
                                     title: '母带音质·精选',
                                     songs: data.daily.songs,

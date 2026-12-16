@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -26,6 +26,7 @@ import '../widgets/audio_quality_sheet.dart';
 import '../widgets/blurred_lyric_view.dart';
 import '../widgets/slanted_lyric_view.dart';
 import '../widgets/sonnet_lyric_view.dart';
+import '../widgets/vertical_lyric_view.dart';
 import '../widgets/retryable_network_image.dart';
 import '../widgets/playback_speed_sheet.dart';
 import '../widgets/sleep_timer_sheet.dart';
@@ -387,24 +388,103 @@ enum _LyricDisplayMode {
   lyricsWithRomanization,
 }
 
+/// 副行到底是「翻译」还是「音译」。
+///
+/// 酷狗 KRC 的 language 载荷里，type 字段并不稳定：粤语歌常把
+/// **粤拼（音译）** 放在 type=0，而日/韩/英歌把**中文翻译**放在同一位置。
+/// 只看 type 会把粤拼当成翻译显示，用户看到的就是「一坨看不懂的字母」。
+/// 这里用「含汉字」来判断，比字段本身更可靠。
+enum _SubLineKind { none, translation, romanization }
+
+bool _hasHan(String text) {
+  for (final rune in text.runes) {
+    if ((rune >= 0x4E00 && rune <= 0x9FFF) ||
+        (rune >= 0x3400 && rune <= 0x4DBF)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// 是否含日文假名（平假名/片假名）。
+bool _hasKana(String text) {
+  for (final rune in text.runes) {
+    if ((rune >= 0x3040 && rune <= 0x30FF) ||
+        (rune >= 0x31F0 && rune <= 0x31FF)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// 主歌词是否**本身已经是中文**（国语/粤语）。
+///
+/// 注意：不能只看「有没有汉字」—— 日文歌词里汉字极多（「夢ならば」
+/// 「未だにあなたのことを夢にみる」），只看汉字会把日文误判成中文，
+/// 从而把日文歌的中文翻译关掉。
+/// 真正的区分点是**假名**：日文必然含平假名/片假名，中文不会。
+bool _mainLyricsAreChinese(List<LyricLine> lyrics) {
+  var hanLines = 0;
+  var kanaLines = 0;
+  var counted = 0;
+  for (final line in lyrics) {
+    final text = line.text.trim();
+    if (text.isEmpty) continue;
+    counted++;
+    if (_hasHan(text)) hanLines++;
+    if (_hasKana(text)) kanaLines++;
+    if (counted >= 20) break;
+  }
+  if (counted == 0) return false;
+  // 出现假名 → 日文，不是中文。
+  if (kanaLines > 0) return false;
+  return hanLines * 2 >= counted;
+}
+
+_SubLineKind _classifySubLine(List<LyricLine> lyrics) {
+  // 第一优先级：主歌词本身已经是中文（粤语/国语）→ 副行一律不显示。
+  //
+  // 粤语歌的 KRC 常带两种「注音」：一种是粤拼字母（sa lyun dik sam fu ka），
+  // 另一种是**用汉字写的粤语读音**（撒论地散复卡桑丫桑他地缺撒）。
+  // 后者全是汉字，光看「有没有汉字」会把它误判成中文翻译显示出来 ——
+  // 用户看到的就是一串读不通的怪字。中文歌不需要任何注音，直接关掉。
+  if (_mainLyricsAreChinese(lyrics)) {
+    return _SubLineKind.none;
+  }
+
+  var translationCount = 0;
+  var hanTranslationCount = 0;
+  var romanizationCount = 0;
+  for (final line in lyrics) {
+    final t = line.translation?.trim();
+    if (t != null && t.isNotEmpty) {
+      translationCount++;
+      if (_hasHan(t)) hanTranslationCount++;
+    }
+    final r = line.romanization?.trim();
+    if (r != null && r.isNotEmpty) romanizationCount++;
+  }
+  // 副行以汉字为主 → 是翻译（日/韩/英歌都走这里）。
+  if (translationCount > 0 && hanTranslationCount * 2 >= translationCount) {
+    return _SubLineKind.translation;
+  }
+  if (romanizationCount > 0) return _SubLineKind.romanization;
+  if (translationCount > 0) return _SubLineKind.translation;
+  return _SubLineKind.none;
+}
+
 List<_LyricDisplayMode> _availableLyricDisplayModes(List<LyricLine> lyrics) {
   if (lyrics.isEmpty) {
     return const [];
   }
 
   final modes = <_LyricDisplayMode>[];
-  final hasTranslation = lyrics.any(
-    (line) => line.translation != null && line.translation!.isNotEmpty,
-  );
-  final hasRomanization = lyrics.any(
-    (line) => line.romanization != null && line.romanization!.isNotEmpty,
-  );
-
-  if (hasTranslation) {
+  final kind = _classifySubLine(lyrics);
+  if (kind == _SubLineKind.translation) {
     modes.add(_LyricDisplayMode.lyricsWithTranslation);
   }
   modes.add(_LyricDisplayMode.lyricsOnly);
-  if (hasRomanization) {
+  if (kind == _SubLineKind.romanization) {
     modes.add(_LyricDisplayMode.lyricsWithRomanization);
   }
   return modes;
@@ -1245,9 +1325,13 @@ class _LandscapeLyricPanelState extends State<_LandscapeLyricPanel> {
                     fontWeight: FontWeight.w700,
                   ),
               lineGap: widget.compact ? 10 : 16,
-              contentPadding: EdgeInsets.symmetric(
-                horizontal: 24,
-                vertical: widget.compact ? 16 : 32,
+              contentPadding: EdgeInsets.only(
+                left: 24,
+                right: 24,
+                top: widget.compact ? 16 : 32,
+                bottom: widget.compact
+                    ? 32
+                    : MediaQuery.sizeOf(context).height * 0.5,
               ),
               fadeRange: FadeRange(top: 32, bottom: 32),
               textAlign: TextAlign.left,
@@ -1894,6 +1978,11 @@ class _PosterLyricPreviewState extends State<_PosterLyricPreview> {
       fontWeight: FontWeight.w700,
     );
 
+    // 副行（翻译/注音）是否显示：必须走和歌词页同一套判断。
+    // 之前这里直接读 current.translation，绕过了模式判断，
+    // 所以粤语歌在迷你歌词条里仍会冒出汉字粤语读音。
+    final showSubLine = _classifySubLine(lyrics) != _SubLineKind.none;
+
     // 歌词预览每帧更新位置，用 ExcludeSemantics 防止 Windows AXTree 竞态崩溃
     return ExcludeSemantics(
       child: SizedBox(
@@ -1925,12 +2014,12 @@ class _PosterLyricPreviewState extends State<_PosterLyricPreview> {
                 height: compact ? 16 : 25,
                 child: _MarqueeSingleLine(
                   textKey:
-                      current.translation != null &&
+                      showSubLine && current.translation != null &&
                           current.translation!.isNotEmpty
                       ? current.time.inMilliseconds
                       : (next?.time.inMilliseconds ?? -1),
                   child: Text(
-                    current.translation != null &&
+                    showSubLine && current.translation != null &&
                             current.translation!.isNotEmpty
                         ? current.translation!
                         : (next?.text ?? ''),
@@ -1950,104 +2039,26 @@ class _PosterLyricPreviewState extends State<_PosterLyricPreview> {
   }
 }
 
-class _MarqueeSingleLine extends StatefulWidget {
+class _MarqueeSingleLine extends StatelessWidget {
   const _MarqueeSingleLine({required this.child, required this.textKey});
 
   final Widget child;
+
+  /// 仅用于标识「文本变了」，本组件不做任何动画。
   final Object textKey;
 
-  @override
-  State<_MarqueeSingleLine> createState() => _MarqueeSingleLineState();
-}
-
-class _MarqueeSingleLineState extends State<_MarqueeSingleLine>
-    with SingleTickerProviderStateMixin {
-  final _viewportKey = GlobalKey();
-  final _contentKey = GlobalKey();
-  late final AnimationController _controller;
-  double _overflow = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(vsync: this);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
-  }
-
-  @override
-  void didUpdateWidget(covariant _MarqueeSingleLine oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.textKey != widget.textKey) {
-      _controller
-        ..stop()
-        ..reset();
-      _overflow = 0;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _measure() {
-    if (!mounted) {
-      return;
-    }
-    final viewport = _viewportKey.currentContext?.size?.width ?? 0;
-    final content = _contentKey.currentContext?.size?.width ?? 0;
-    final overflow = math.max(0.0, content - viewport);
-    if ((overflow - _overflow).abs() < 1) {
-      return;
-    }
-    setState(() => _overflow = overflow);
-    if (overflow > 0) {
-      _controller
-        ..duration = Duration(milliseconds: (overflow * 42).round() + 2600)
-        ..repeat(reverse: true);
-    } else {
-      _controller
-        ..stop()
-        ..reset();
-    }
-  }
-
+  /// 完全静态的单行歌词。
+  ///
+  /// 这里原本是一个横向跑马灯：文字超宽就左右往复滚动。问题是歌词每次
+  /// 换行都会重新测量宽度、动画从头开始，表现就是「每换一句，文字往左
+  /// 抽一下」。现在彻底去掉位移，超长就省略号截断，画面绝对静止。
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        return ClipRect(
-          key: _viewportKey,
-          child: SizedBox(
-            width: constraints.maxWidth,
-            child: AnimatedBuilder(
-              animation: _controller,
-              builder: (context, child) {
-                final offset = _overflow <= 0
-                    ? 0.0
-                    : -_overflow * _controller.value;
-                return Align(
-                  alignment: _overflow <= 0
-                      ? Alignment.center
-                      : Alignment.centerLeft,
-                  child: Transform.translate(
-                    offset: Offset(offset, 0),
-                    child: child,
-                  ),
-                );
-              },
-              child: OverflowBox(
-                minWidth: 0,
-                maxWidth: double.infinity,
-                alignment: Alignment.centerLeft,
-                child: RepaintBoundary(key: _contentKey, child: widget.child),
-              ),
-            ),
-          ),
-        );
-      },
+    return ClipRect(
+      child: Align(
+        alignment: Alignment.center,
+        child: child,
+      ),
     );
   }
 }
@@ -2085,6 +2096,7 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
   bool _lastLyricBlurEnabled = false;
   bool _lastIsPreparing = false;
 
+
   @override
   void initState() {
     super.initState();
@@ -2096,6 +2108,11 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
     _displayMode = _initialLyricDisplayMode(_lastLyrics);
     _loadLyricScale();
     widget.player.addListener(_onPlayerLyricsChanged);
+    // 注意：这里**不能**再开周期性 setState 的定时器。
+    // 之前这里有个 120ms 的 _lyricTick，同时 _LyricViewport 里还有个 50ms 的
+    // _followTimer，两个都在 setState 重建整页歌词 —— 播放中页面每 120ms
+    // 重绘一次，封面/进度条来回跳，就是用户看到的「一直闪、卡住不动」。
+    // 当前行高亮统一交给 _LyricViewport 的定时器（范围更小、粒度更细）。
   }
 
   @override
@@ -2326,9 +2343,40 @@ class _LyricViewportState extends State<_LyricViewport> {
   late final Ticker _ticker;
   bool _isUserSelecting = false;
 
+  /// 当前高亮行：由 120ms 定时器根据播放位置计算，驱动斜排/十四行/竖排视图滚动。
+  int _currentLyricIndex = 0;
+  Timer? _followTimer;
+
+  int _computeIndex() {
+    final lyrics = widget.lyrics;
+    if (lyrics.isEmpty) return 0;
+    // 前移 80ms：抵消音频管线与渲染管线的累积延迟，
+    // 让高亮比实际发声略早一点点，听感上「刚好跟上」。
+    final pos = widget.player.smoothPosition + const Duration(milliseconds: 80);
+    var idx = 0;
+    for (var i = 0; i < lyrics.length; i++) {
+      if (pos >= lyrics[i].time) {
+        idx = i;
+      } else {
+        break;
+      }
+    }
+    return idx;
+  }
+
   @override
   void initState() {
     super.initState();
+    _currentLyricIndex = _computeIndex();
+    _followTimer?.cancel();
+    // 50ms 刷新：120ms 会让人明显感到歌词慢半拍
+    _followTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+      if (!mounted) return;
+      final idx = _computeIndex();
+      if (idx != _currentLyricIndex) {
+        setState(() => _currentLyricIndex = idx);
+      }
+    });
     _lyricController = LyricController();
     _lyricController.setOnTapLineCallback((position) {
       widget.player.seek(position);
@@ -2356,6 +2404,7 @@ class _LyricViewportState extends State<_LyricViewport> {
 
   @override
   void dispose() {
+    _followTimer?.cancel();
     widget.player.removeListener(_syncTicker);
     _lyricController.isSelectingNotifier.removeListener(_onSelectingChanged);
     _ticker.dispose();
@@ -2464,9 +2513,13 @@ class _LyricViewportState extends State<_LyricViewport> {
       translationActiveColor: Colors.white.withValues(alpha: .95),
       lineGap: 16 * scale * baseScale,
       translationLineGap: 6 * scale * baseScale,
-      contentPadding: EdgeInsets.symmetric(
-        horizontal: widget.compact ? 8 : 20,
-        vertical: 40 * scale * baseScale,
+      contentPadding: EdgeInsets.only(
+        left: widget.compact ? 8 : 20,
+        right: widget.compact ? 8 : 20,
+        top: 40 * scale * baseScale,
+        bottom: widget.compact
+            ? 40 * scale * baseScale
+            : MediaQuery.sizeOf(context).height * 0.55,
       ),
       anchorPosition: _lyricAnchorFraction,
       activeAnchorPosition: _lyricAnchorFraction,
@@ -2485,13 +2538,29 @@ class _LyricViewportState extends State<_LyricViewport> {
     final maxBlurSigma = blurEnabled ? _lyricBlurSigma : 0.0;
     final blurStep = blurEnabled ? _lyricBlurStep : 0.0;
 
+    // 副行（翻译/注音）是否显示。中文歌（尤其粤语）必须关掉：
+    // 它的副行是用汉字写的粤语读音，显示出来是一串读不通的怪字。
+    final showSubLine = _classifySubLine(widget.player.lyrics) != _SubLineKind.none;
+
     // 歌词视图模式：0=原滚动(景深)，1=斜排，2=十四行诗
     final lyricMode = PerformanceSettings.instance.lyricMode;
-    if (lyricMode == 2) {
-      final active = widget.player.activeLyricIndex;
-      return SonnetLyricView(
+    if (lyricMode == 3) {
+      return VerticalLyricView(
+        showTranslation: showSubLine,
+        onSeek: (time) => widget.player.seek(time),
         lyrics: widget.player.lyrics,
-        activeIndex: active < 0 ? 0 : active,
+        activeIndex: _currentLyricIndex,
+        tiltDegrees: PerformanceSettings.instance.lyricTilt,
+        glow: PerformanceSettings.instance.glowEnabled,
+        fontSize: mainFontSize * 0.62,
+      );
+    }
+    if (lyricMode == 2) {
+      return SonnetLyricView(
+        showTranslation: showSubLine,
+        onSeek: (time) => widget.player.seek(time),
+        lyrics: widget.player.lyrics,
+        activeIndex: _currentLyricIndex,
         lineCount: 14,
         tiltDegrees: PerformanceSettings.instance.lyricTilt,
         glow: PerformanceSettings.instance.glowEnabled,
@@ -2499,10 +2568,11 @@ class _LyricViewportState extends State<_LyricViewport> {
       );
     }
     if (lyricMode == 1) {
-      final active = widget.player.activeLyricIndex;
       return SlantedLyricView(
+        showTranslation: showSubLine,
+        onSeek: (time) => widget.player.seek(time),
         lyrics: widget.player.lyrics,
-        activeIndex: active < 0 ? 0 : active,
+        activeIndex: _currentLyricIndex,
         tiltDegrees: PerformanceSettings.instance.lyricTilt,
         glow: PerformanceSettings.instance.glowEnabled,
         fontSize: mainFontSize,

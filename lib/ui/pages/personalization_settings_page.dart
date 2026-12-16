@@ -54,10 +54,21 @@ class _PersonalizationSettingsPageState
                   _SettingsTile(
                     icon: Icons.auto_awesome_rounded,
                     title: '性能与特效',
-                    subtitle: '特效档位、60帧、斜排歌词',
+                    subtitle: '特效档位、60帧、歌词视图',
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => const PerformanceSettingsPage(),
+                      ),
+                    ),
+                  ),
+                  _SettingsDivider(),
+                  _SettingsTile(
+                    icon: Icons.flutter_dash_rounded,
+                    title: '开屏设置',
+                    subtitle: '开屏壁纸、逐字签名、动画开关',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const SplashSettingsPage(),
                       ),
                     ),
                   ),

@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import '../widgets/card_stack_3d.dart';
 import 'dart:io';
 
@@ -523,16 +523,18 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
   }
 
   Future<void> _loadInitial() async {
+    // 注意：这里**不要**清空 _songs / _info。
+    //
+    // 之前一进页面就 setState 清空列表，然后才去读缓存，用户看到的是
+    // 「点开歌单 → 空白 → 突然刷出内容」，体感就是「点开歌单很慢」。
+    // 现在保留旧数据，只切 loading 标记，缓存命中时直接覆盖，一步到位。
     setState(() {
-      _isInitialLoading = true;
+      _isInitialLoading = _songs.isEmpty;
       _isLoadingMore = false;
       _errorMessage = null;
       _loadMoreError = null;
       _nextPage = 1;
       _hasMore = true;
-      _info = null;
-      _albumDetail = null;
-      _songs.clear();
     });
 
     if (_isStaticCollection) {

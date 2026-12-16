@@ -1,7 +1,7 @@
-name: kgka_music_hl
+﻿name: kgka_music_hl
 description: "the best music application"
 publish_to: 'none'
-version: 3.4.0+340
+version: 3.5.0+350
 
 environment:
   sdk: ^3.11.5
@@ -22,7 +22,7 @@ dependencies:
   url_launcher: ^6.3.2
   dio: ^5.7.0
   path_provider: ^2.1.5
-  # 锁定 2.2.x：2.3.x 改用 JNI 反射，在荣耀 MagicOS 上会 ClassNotFoundException 崩溃
+  # 閿佸畾 2.2.x锛?.3.x 鏀圭敤 JNI 鍙嶅皠锛屽湪鑽ｈ€€ MagicOS 涓婁細 ClassNotFoundException 宕╂簝
   path_provider_android: 2.2.18
   image_picker: ^1.1.2
   file_picker: ^12.0.0
@@ -42,3 +42,5 @@ flutter:
   assets:
     - update.md
     - lib/assets/logo.png
+
+    - lib/assets/signature/

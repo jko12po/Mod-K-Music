@@ -1,10 +1,11 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../../models/music_models.dart';
 import '../../services/cover_service.dart';
 import 'artwork.dart';
+import '../../services/netease_image_provider.dart';
 
 /// 歌曲封面：在 [Artwork] 外面加了一层"封面获取"。
 ///
@@ -28,6 +29,33 @@ class SongArtwork extends StatefulWidget {
 
   @override
   State<SongArtwork> createState() => _SongArtworkState();
+}
+
+/// 批量预热一批歌曲封面到 Flutter ImageCache。
+///
+/// 列表页一进来封面是逐张「灰底→出图」，因为每张图都要等
+/// 「解析地址 → 下载 → 解码」三步，串行下来第一屏要好几秒。
+/// 提前并行预热，等用户看到时大多已命中缓存，观感就是「一进来就有图」。
+void precacheSongCovers(
+  BuildContext context,
+  Iterable<Song> songs, {
+  double size = 120,
+}) {
+  final seen = <String>{};
+  var count = 0;
+  for (final song in songs) {
+    if (count >= 12) break;
+    final url = CoverService.sized(song.coverUrl, size);
+    if (url == null || url.isEmpty) continue;
+    if (!seen.add(url)) continue;
+    count++;
+    final ImageProvider provider = CoverService.isNeteaseImage(url)
+        ? NeteaseImageProvider(url)
+        : NetworkImage(url);
+    unawaited(
+      precacheImage(provider, context).catchError((_) {}),
+    );
+  }
 }
 
 class _SongArtworkState extends State<SongArtwork> {

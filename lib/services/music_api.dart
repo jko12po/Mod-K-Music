@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -1250,6 +1250,19 @@ class MusicApi {
         .toList();
   }
 
+  /// 拉取歌词。
+  ///
+  /// 关键点（实测得出的坑）：`/search/lyric` 同时带 `hash` 和
+  /// `album_audio_id` 时会**串歌**——例如 Taylor Swift《Love Story》
+  /// 的 hash + 它自己的 audioid 查回来的是《我在泰国卖佛牌》。
+  /// 一旦候选错了，歌词里的翻译自然也是空的，表现就是「英文歌没有中文」。
+  ///
+  /// 所以这里改为「多路候选 + 歌曲校验 + 翻译优先」：
+  /// 1. 只按 hash 查（最准）
+  /// 2. 再按 hash + album_audio_id 查（兼容部分老接口行为）
+  /// 3. 最后按「歌手 + 歌名」关键词查
+  /// 每路候选都要通过歌名/歌手校验才采信；同一批候选里，
+  /// 谁返回的歌词带翻译就用谁，避免「有歌词但没中文」。
   Future<List<LyricLine>> lyrics(Song song) async {
     _debugLyricLog(
       'request song="${song.title}" artist="${song.artist}" hash="${song.hash}" albumAudioId="${song.albumAudioId}" source="${song.source}"',
@@ -1261,19 +1274,200 @@ class MusicApi {
       }
     }
 
-    final candidate = await _searchLyricCandidate(song);
-    _debugLyricLogObject('selected candidate', candidate);
-    if (candidate == null) {
+    var candidates = await _lyricCandidates(song);
+    _debugLyricLog('candidate count=${candidates.length}');
+    if (candidates.isEmpty) {
+      // 校验过严时的兜底：宁可显示可能不准的歌词，也不要整首空白。
+      candidates = await _unverifiedLyricCandidates(song);
+      _debugLyricLog('fallback unverified count=${candidates.length}');
+    }
+    if (candidates.isEmpty) {
       _debugLyricLog('no lyric candidate found');
       return const [];
     }
 
-    final krcLyrics = await _lyricByFormat(candidate, 'krc');
-    if (krcLyrics.isNotEmpty) {
-      return krcLyrics;
+    // 第一轮：优先挑「带翻译」的结果。
+    List<LyricLine> fallback = const [];
+    for (final candidate in candidates) {
+      final lines = await _lyricsForCandidate(candidate);
+      if (lines.isEmpty) continue;
+      if (_hasTranslation(lines)) {
+        _debugLyricLog(
+          'use translated lyric from "${candidate['song']}" id=${candidate['id']}',
+        );
+        return lines;
+      }
+      if (fallback.isEmpty) fallback = lines;
+    }
+    return fallback;
+  }
+
+  /// 按「准确度」顺序返回候选，并剔除明显串歌的结果。
+  Future<List<Map<String, dynamic>>> _lyricCandidates(Song song) async {
+    final result = <Map<String, dynamic>>[];
+    final seen = <String>{};
+
+    void add(Map<String, dynamic>? candidate) {
+      if (candidate == null) return;
+      final key =
+          asString(candidate['id']) ??
+          asString(candidate['lyrics_id']) ??
+          asString(candidate['lyric_id']) ??
+          '';
+      if (key.isEmpty || !seen.add(key)) return;
+      if (!_candidateMatchesSong(candidate, song)) {
+        _debugLyricLog(
+          'drop mismatched candidate "${candidate['song']}"/"${candidate['singer']}"',
+        );
+        return;
+      }
+      result.add(candidate);
     }
 
-    return _lyricByFormat(candidate, 'lrc');
+    final isKugou = song.hash.isNotEmpty && !song.hash.startsWith('ne_');
+
+    // 1) 只按 hash：实测最准。
+    if (isKugou) {
+      try {
+        final json = await _client.get('/search/lyric', {'hash': song.hash});
+        _debugLyricLogObject('search by hash', json);
+        add(_findLyricCandidate(json));
+      } catch (_) {}
+    }
+
+    // 2) hash + album_audio_id：部分歌曲只有这条路有候选，但容易串歌，
+    //    所以必须过校验。
+    if (isKugou && song.albumAudioId != null && song.albumAudioId!.isNotEmpty) {
+      try {
+        final json = await _client.get('/search/lyric', {
+          'hash': song.hash,
+          'album_audio_id': song.albumAudioId,
+        });
+        add(_findLyricCandidate(json));
+      } catch (_) {}
+    }
+
+    // 3) 关键词兜底。
+    final keywords = '${song.artist} ${song.title}'.trim();
+    if (keywords.isNotEmpty && song.title != '未知歌曲') {
+      try {
+        final json = await _client.get('/search/lyric', {'keywords': keywords});
+        for (final candidate in _lyricCandidatesOf(json)) {
+          add(candidate);
+        }
+      } catch (_) {}
+    }
+
+    return result;
+  }
+
+  /// 不做歌曲校验的兜底候选（只在严格匹配全军覆没时使用）。
+  Future<List<Map<String, dynamic>>> _unverifiedLyricCandidates(
+    Song song,
+  ) async {
+    final result = <Map<String, dynamic>>[];
+    final seen = <String>{};
+
+    void add(Map<String, dynamic>? candidate) {
+      if (candidate == null) return;
+      final key =
+          asString(candidate['id']) ??
+          asString(candidate['lyrics_id']) ??
+          asString(candidate['lyric_id']) ??
+          '';
+      if (key.isEmpty || !seen.add(key)) return;
+      result.add(candidate);
+    }
+
+    if (song.hash.isNotEmpty && !song.hash.startsWith('ne_')) {
+      try {
+        final json = await _client.get('/search/lyric', {'hash': song.hash});
+        add(_findLyricCandidate(json));
+      } catch (_) {}
+    }
+    final keywords = '${song.artist} ${song.title}'.trim();
+    if (result.isEmpty &&
+        keywords.isNotEmpty &&
+        song.title != '未知歌曲') {
+      try {
+        final json = await _client.get('/search/lyric', {'keywords': keywords});
+        for (final candidate in _lyricCandidatesOf(json)) {
+          add(candidate);
+        }
+      } catch (_) {}
+    }
+    return result;
+  }
+
+  /// 从响应里取出**全部**候选（关键词搜索常返回多条，只取第一条容易踩空）。
+  List<Map<String, dynamic>> _lyricCandidatesOf(Object? value) {
+    final root = asMap(value);
+    final result = <Map<String, dynamic>>[];
+    for (final key in const [
+      'candidates',
+      'candidate',
+      'list',
+      'lyrics',
+      'items',
+      'info',
+      'data',
+    ]) {
+      final raw = root[key];
+      if (raw is List) {
+        for (final item in raw) {
+          final candidate = _asLyricCandidate(asMap(item));
+          if (candidate != null) result.add(candidate);
+        }
+      }
+    }
+    if (result.isEmpty) {
+      final direct = _asLyricCandidate(root);
+      if (direct != null) result.add(direct);
+    }
+    return result;
+  }
+
+  /// 候选是否确实是这首歌：歌名或歌手能对上就认。
+  ///
+  /// 酷狗的歌词候选偶尔会串到完全无关的音频（有声书、翻唱等），
+  /// 不校验就会出现「歌词和歌完全不搭」。
+  bool _candidateMatchesSong(Map<String, dynamic> candidate, Song song) {
+    final candidateSong = asString(candidate['song']) ?? '';
+    final candidateSinger = asString(candidate['singer']) ?? '';
+    if (candidateSong.isEmpty && candidateSinger.isEmpty) {
+      // 没有元信息时无法校验，保留（按 hash 查到的通常是准的）。
+      return true;
+    }
+    return _lyricTextMatches(candidateSong, song.title) ||
+        _lyricTextMatches(candidateSinger, song.artist);
+  }
+
+  bool _lyricTextMatches(String a, String b) {
+    final left = _compactLyricText(a);
+    final right = _compactLyricText(b);
+    if (left.isEmpty || right.isEmpty) return false;
+    return left.contains(right) || right.contains(left);
+  }
+
+  /// 拉一个候选的歌词：先 krc（带逐字/翻译），不行再 lrc。
+  Future<List<LyricLine>> _lyricsForCandidate(
+    Map<String, dynamic> candidate,
+  ) async {
+    final krc = await _lyricByFormat(candidate, 'krc');
+    if (_hasTranslation(krc)) return krc;
+    final lrc = await _lyricByFormat(candidate, 'lrc');
+    if (_hasTranslation(lrc)) return lrc;
+    return krc.isNotEmpty ? krc : lrc;
+  }
+
+  bool _hasTranslation(List<LyricLine> lines) {
+    for (final line in lines) {
+      final translation = line.translation;
+      if (translation != null && translation.trim().isNotEmpty) {
+        return true;
+      }
+    }
+    return false;
   }
 
   Future<List<LyricLine>> _netEaseLyrics(Song song) async {
@@ -1297,39 +1491,6 @@ class MusicApi {
     }
   }
 
-  Future<Map<String, dynamic>?> _searchLyricCandidate(Song song) async {
-    if (song.hash.isNotEmpty && !song.hash.startsWith('ne_')) {
-      final query = <String, Object?>{
-        'hash': song.hash,
-        if (song.albumAudioId != null && song.albumAudioId!.isNotEmpty)
-          'album_audio_id': song.albumAudioId,
-      };
-      _debugLyricLogObject('search query', query);
-      final searchJson = await _client.get('/search/lyric', query);
-      _debugLyricLogObject('search response', searchJson);
-
-      final candidate = _findLyricCandidate(searchJson);
-      if (candidate != null) {
-        _debugLyricLog('search found candidate by hash');
-        return candidate;
-      }
-    }
-
-    final keywords = '${song.artist} ${song.title}'.trim();
-    if (keywords.isNotEmpty && song.title != '未知歌曲') {
-      try {
-        final searchJson = await _client.get('/search/lyric', {
-          'keywords': keywords,
-        });
-        final candidate = _findLyricCandidate(searchJson);
-        if (candidate != null) {
-          _debugLyricLog('search found candidate by keywords');
-          return candidate;
-        }
-      } catch (_) {}
-    }
-    return null;
-  }
 
   Future<List<LyricLine>> _lyricByFormat(
     Map<String, dynamic> candidate,

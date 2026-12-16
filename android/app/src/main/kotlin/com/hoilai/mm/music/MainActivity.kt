@@ -286,10 +286,12 @@ class MainActivity : AudioServiceActivity() {
                         }
                         val title = call.argument<String>("title") ?: ""
                         val artist = call.argument<String>("artist") ?: ""
+                        val coverUrl = call.argument<String>("cover_url") ?: ""
                         val intent = Intent(this, LyricsOverlayService::class.java).apply {
                             action = LyricsOverlayService.ACTION_UPDATE_LYRICS
                             putExtra(LyricsOverlayService.EXTRA_TITLE, title)
                             putExtra(LyricsOverlayService.EXTRA_ARTIST, artist)
+                            putExtra(LyricsOverlayService.EXTRA_COVER_URL, coverUrl)
                             putExtra(LyricsOverlayService.EXTRA_CURRENT_LYRIC, "")
                             putExtra(LyricsOverlayService.EXTRA_NEXT_LYRIC, "")
                         }
@@ -433,6 +435,7 @@ class MainActivity : AudioServiceActivity() {
                         }
                         val title = call.argument<String>("title") ?: ""
                         val artist = call.argument<String>("artist") ?: ""
+                        val coverUrl = call.argument<String>("cover_url") ?: ""
                         val album = call.argument<String>("album") ?: ""
                         val lyricText = call.argument<String>("lyricText") ?: ""
                         // ⚠️ Dart int 经 MethodChannel 传输后，能放进 32 位时是 Integer，
@@ -534,6 +537,7 @@ class MainActivity : AudioServiceActivity() {
                     runCatching {
                         val title = call.argument<String>("title") ?: ""
                         val artist = call.argument<String>("artist") ?: ""
+                        val coverUrl = call.argument<String>("cover_url") ?: ""
                         val album = call.argument<String>("album") ?: ""
                         val lyric = call.argument<String>("lyric") ?: ""
                         val positionMs = (call.argument<Number>("positionMs") ?: 0).toLong()
@@ -605,6 +609,7 @@ class MainActivity : AudioServiceActivity() {
                     runCatching {
                         val title = call.argument<String>("title") ?: ""
                         val artist = call.argument<String>("artist") ?: ""
+                        val coverUrl = call.argument<String>("cover_url") ?: ""
                         val album = call.argument<String>("album") ?: ""
                         val positionMs = (call.argument<Number>("positionMs") ?: 0).toLong()
                         val durationMs = (call.argument<Number>("durationMs") ?: 0).toLong()

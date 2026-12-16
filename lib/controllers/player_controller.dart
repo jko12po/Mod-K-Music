@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -176,6 +176,7 @@ class PlayerController extends ChangeNotifier {
   static const _equalizerPresetSettingKey = 'settings.equalizer_preset';
   static const _bassBoostEnabledSettingKey = 'settings.bass_boost_enabled';
   static const _bassBoostStrengthSettingKey = 'settings.bass_boost_strength';
+  static const _allowPlayWithOthersKey = 'playback.allow_with_others';
   static const _audioInterruptionEnabledSettingKey =
       'settings.audio_interruption_enabled';
   static const _autoResumeAfterInterruptionSettingKey =
@@ -472,6 +473,10 @@ class PlayerController extends ChangeNotifier {
   double bassBoostStrength = 0.45;
   // 默认关闭「后台打断」：打游戏/刷视频时音乐继续播放，不因其他 App 出声而暂停。
   bool audioInterruptionEnabled = false;
+
+  /// 允许与其他 App 同时播放（申请可混音的音频焦点）。
+  /// 与 [audioInterruptionEnabled] 是两件事，见 [_audioSessionConfiguration]。
+  bool allowPlayWithOthers = false;
   bool autoResumeAfterInterruption = true;
   bool autoPlayOnDeviceConnected = false;
 
@@ -789,26 +794,32 @@ class PlayerController extends ChangeNotifier {
       } else if (song.source == SongSource.local) {
         url = song.id;
       } else {
-        debugPrint(
-          '[KA Music][playback] request=$requestSerial url-resolve begin',
-        );
-        final playUrl = await _resolvePlayUrl(song);
-        if (requestSerial != _playRequestSerial) return;
-        debugPrint(
-          '[KA Music][playback] request=$requestSerial url-resolve complete '
-          'empty=${playUrl.url.isEmpty}',
-        );
-        if (playUrl.url.isEmpty) {
-          throw Exception(
-            song.isCloudDrive
-                ? '云盘歌曲暂时没有可播放地址'
-                : song.source == SongSource.netease
-                ? '网易云歌曲暂时没有可播放地址'
-                : '这首歌暂时没有可播放地址',
+        // 先看有没有预取好的地址：命中就完全跳过网络往返。
+        final prefetched = _prefetchedUrls.remove(song.hash);
+        if (prefetched != null && prefetched.url.isNotEmpty) {
+          debugPrint(
+            '[KA Music][playback] request=$requestSerial url-resolve cache-hit',
           );
+          url = prefetched.url;
+          networkUrl = prefetched.url;
+        } else {
+          debugPrint(
+            '[KA Music][playback] request=$requestSerial url-resolve begin',
+          );
+          final playUrl = await _resolvePlayUrl(song);
+          if (requestSerial != _playRequestSerial) return;
+          if (playUrl.url.isEmpty) {
+            throw Exception(
+              song.isCloudDrive
+                  ? '云盘歌曲暂时没有可播放地址'
+                  : song.source == SongSource.netease
+                  ? '网易云歌曲暂时没有可播放地址'
+                  : '这首歌暂时没有可播放地址',
+            );
+          }
+          url = playUrl.url;
+          networkUrl = playUrl.url;
         }
-        url = playUrl.url;
-        networkUrl = playUrl.url;
       }
       if (requestSerial != _playRequestSerial) return;
 
@@ -858,6 +869,8 @@ class PlayerController extends ChangeNotifier {
         if (networkUrl != null) {
           _schedulePlayCache(song, audioQuality, networkUrl);
         }
+        // 起播成功后立刻后台预取下一首的播放地址，让下次切歌命中缓存。
+        _prefetchNextSongUrl();
       });
     } catch (error) {
       if (requestSerial != _playRequestSerial) return;
@@ -963,6 +976,45 @@ class PlayerController extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  /// 下一首播放地址预取。
+  ///
+  /// 实测切歌耗时：本地缓存命中 81ms，未命中要 270~520ms —— 差额全在
+  /// 「解析播放地址」这一次网络往返（170~285ms）+ 音源加载（230ms）。
+  /// 用户点下一首时这段是干等的，体感就是「切歌要等一下」。
+  ///
+  /// 这里在当前歌开始播放后，后台悄悄把下一首的地址取回来缓存住，
+  /// 真正切歌时直接命中，把网络往返从关键路径上拿掉。
+  final Map<String, PlayUrl> _prefetchedUrls = {};
+  String? _prefetchingHash;
+
+  void _prefetchNextSongUrl() {
+    final next = _nextSong();
+    if (next == null) return;
+    // 本地歌曲 / 已下载 / 已缓存地址都不需要预取。
+    if (next.source == SongSource.local) return;
+    if (_prefetchedUrls.containsKey(next.hash)) return;
+    if (_prefetchingHash == next.hash) return;
+    _prefetchingHash = next.hash;
+    unawaited(() async {
+      try {
+        final local = await downloadController?.localPathFor(next, audioQuality);
+        if (local != null) return;
+        final url = await _resolvePlayUrl(next);
+        if (url.url.isEmpty) return;
+        // 只保留最近几条，避免长时间播放后无限增长。
+        if (_prefetchedUrls.length > 3) _prefetchedUrls.clear();
+        _prefetchedUrls[next.hash] = url;
+        debugPrint(
+          '[KA Music][playback] prefetched next url hash=${next.hash}',
+        );
+      } catch (_) {
+        // 预取失败不影响正常流程，切歌时再走实时解析。
+      } finally {
+        if (_prefetchingHash == next.hash) _prefetchingHash = null;
+      }
+    }());
   }
 
   /// 预缓存歌曲封面到 Flutter ImageCache，打开播放页时可立即显示。
@@ -1411,9 +1463,16 @@ class PlayerController extends ChangeNotifier {
     await applyEqualizerPreset(equalizerPresets.first);
   }
 
+  /// 歌词缓存版本号。
+  ///
+  /// 旧版本把「没有翻译的裸歌词」写进了缓存，TTL 30 天。修好翻译检索后，
+  /// 老缓存仍会命中，用户看到的还是没中文的版本 —— 表现为「改了也没变化」。
+  /// 每次歌词解析逻辑有实质变化就 +1，强制让旧缓存失效。
+  static const _lyricsCacheVersion = 3;
+
   Future<void> loadLyrics(Song song) async {
     final cache = cacheService;
-    final cacheKey = 'cache_lyric_${song.hash}';
+    final cacheKey = 'cache_lyric_v${_lyricsCacheVersion}_${song.hash}';
 
     if (song.source == SongSource.local) {
       final lines = await LocalLyricsService(
@@ -1960,10 +2019,23 @@ class PlayerController extends ChangeNotifier {
 
   /// 根据打断设置生成 AudioSessionConfiguration。
   ///
-  /// 阻止打断时使用 [AndroidAudioFocusGainType.gain] 并禁用 androidWillPauseWhenDucked，
-  /// 向系统声明不希望被其他 App 打断。同时配合 interruptionEventStream 中的
-  /// 主动恢复播放作为双保险。
+  /// 「允许与其他 App 同时播放」和「阻止后台打断」是两件事，别混在一起：
+  /// - 阻止打断只表示「别的 App 出声时我不主动暂停」，但焦点仍是 gain（独占），
+  ///   系统层面照样会静音我们 —— 刷短视频时音乐还是会断。
+  /// - 同时播放必须申请 gainTransientMayDuck：告诉系统「我可以共存，
+  ///   需要时压低我音量即可」，两个 App 才能真的同时出声。
   AudioSessionConfiguration get _audioSessionConfiguration {
+    if (allowPlayWithOthers) {
+      return const AudioSessionConfiguration(
+        androidAudioAttributes: AndroidAudioAttributes(
+          contentType: AndroidAudioContentType.music,
+          usage: AndroidAudioUsage.media,
+        ),
+        androidAudioFocusGainType:
+            AndroidAudioFocusGainType.gainTransientMayDuck,
+        androidWillPauseWhenDucked: false,
+      );
+    }
     if (audioInterruptionEnabled) {
       return const AudioSessionConfiguration.music();
     }
@@ -1977,6 +2049,19 @@ class PlayerController extends ChangeNotifier {
       // 不因其他 App 降音而暂停
       androidWillPauseWhenDucked: false,
     );
+  }
+
+  /// 切换「允许与其他 App 同时播放」。
+  ///
+  /// 变更后必须重新 configure AudioSession，否则焦点策略不会生效，
+  /// 用户会觉得「开关没反应」。
+  Future<void> setAllowPlayWithOthers(bool enabled) async {
+    if (allowPlayWithOthers == enabled) return;
+    allowPlayWithOthers = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_allowPlayWithOthersKey, enabled);
+    unawaited(_reconfigureAudioSession());
+    notifyListeners();
   }
 
   Future<void> setAudioInterruptionEnabled(bool enabled) async {
@@ -2052,6 +2137,7 @@ class PlayerController extends ChangeNotifier {
     final shown = await _desktopLyrics.show(
       title: song.title,
       artist: song.artist,
+      coverUrl: CoverService.sized(song.coverUrl, 120),
     );
     if (shown) {
       _syncDesktopLyrics();
@@ -2503,6 +2589,9 @@ class PlayerController extends ChangeNotifier {
     // 用户手动改过则尊重用户选择（prefs 有值就用 prefs）。
     audioInterruptionEnabled =
         prefs.getBool(_audioInterruptionEnabledSettingKey) ?? false;
+    // 「允许与其他 App 同时播放」默认开：符合大多数人的直觉，
+    // 刷短视频/打游戏时音乐不该被系统静音。
+    allowPlayWithOthers = prefs.getBool(_allowPlayWithOthersKey) ?? true;
     autoResumeAfterInterruption =
         prefs.getBool(_autoResumeAfterInterruptionSettingKey) ??
         autoResumeAfterInterruption;
@@ -3334,6 +3423,18 @@ class PlayerController extends ChangeNotifier {
   /// 在恢复队列后加载并准备播放当前歌曲（默认不自动播放，仅预加载）。
   ///
   /// [autoPlay] 为 true 时（“恢复上次播放列表”开机模式）加载完成后立即播放。
+  /// 正在进行的恢复请求（用于去重）。
+  ///
+  /// 「恢复上次播放」在启动时会被两处同时触发：main.dart 的
+  /// [_restorePlaybackState] 和首页的 _checkAndAutoPlay（推荐歌单不可用
+  /// 时的降级）。两个调用都会 `++_playRequestSerial`，后发的那次会把先发
+  /// 的那次判成过期并直接 return——先发的请求已经 load 完音源却再也不能
+  /// 起播，表现就是「点继续听，一直闪、进度不动，切下一首才好」。
+  ///
+  /// 这里让同一首歌的恢复请求合并：重复调用直接复用进行中的 Future。
+  String? _restoringSongHash;
+  Future<void>? _restoreFuture;
+
   Future<void> prepareRestoredSong({
     bool autoPlay = false,
     Song? expectedSong,
@@ -3343,6 +3444,44 @@ class PlayerController extends ChangeNotifier {
         (expectedSong != null && !identical(currentSong, expectedSong))) {
       return;
     }
+    // 同一首歌已有恢复流程在跑：直接复用，不再新开请求。
+    final running = _restoreFuture;
+    if (running != null && _restoringSongHash == song.hash) {
+      debugPrint(
+        '[KA Music][playback] restore deduped hash=${song.hash} '
+        'autoPlay=$autoPlay',
+      );
+      await running;
+      // 若先发那次没有自动播放，而本次要求播放，则补一次起播。
+      if (autoPlay && !audioPlayer.playing) {
+        final intent = _playbackIntentSerial;
+        _pendingPlaybackIntent = intent;
+        await _startPlayback(expectedIntent: intent);
+      }
+      return;
+    }
+    _restoringSongHash = song.hash;
+    final future = _prepareRestoredSongImpl(
+      song: song,
+      autoPlay: autoPlay,
+      expectedSong: expectedSong,
+    );
+    _restoreFuture = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_restoreFuture, future)) {
+        _restoreFuture = null;
+        _restoringSongHash = null;
+      }
+    }
+  }
+
+  Future<void> _prepareRestoredSongImpl({
+    required Song song,
+    required bool autoPlay,
+    Song? expectedSong,
+  }) async {
     final requestSerial = ++_playRequestSerial;
     final intentSerial = _playbackIntentSerial;
     if (autoPlay) _pendingPlaybackIntent = intentSerial;

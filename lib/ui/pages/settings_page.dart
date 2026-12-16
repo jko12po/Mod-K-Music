@@ -8,6 +8,7 @@ import '../../config/app_config.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/download_controller.dart';
 import '../../controllers/player_controller.dart';
+import 'playback_settings_page.dart';
 import '../../controllers/theme_controller.dart';
 import '../../controllers/local_music_controller.dart';
 import '../../services/app_update_service.dart';
@@ -300,206 +301,40 @@ class SettingsPage extends StatelessWidget {
                 const SizedBox(height: 24),
                 // Playback section
                 _SectionHeader(title: '播放'),
-                const SizedBox(height: 8),
-                _SettingsCard(
-                  children: [
-                    _SettingsTile(
-                      icon: Icons.high_quality_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '默认音质',
-                      subtitle: player.audioQuality.label,
-                      onTap: () => _selectDefaultAudioQuality(context),
-                    ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.auto_awesome_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '智能音质',
-                      subtitle: '播放失败时自动降级音质重试',
-                      value: player.smartQualityEnabled,
-                      onChanged: player.setSmartQualityEnabled,
-                    ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.power_settings_new_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '开机自启播放',
-                      subtitle: '打开应用时自动加载并播放推荐歌单',
-                      value: player.autoPlayOnStartupEnabled,
-                      onChanged: player.setAutoPlayOnStartupEnabled,
-                    ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.history_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '恢复上次播放列表',
-                      subtitle: '打开应用时自动加载并播放上一次播放的列表（与开机自启播放互斥）',
-                      value: player.resumeLastPlaylistOnStartupEnabled,
-                      onChanged: player.setResumeLastPlaylistOnStartupEnabled,
-                    ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.bluetooth_audio_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '连接新音频设备自动播放',
-                      subtitle: '连接蓝牙或耳机时自动恢复播放',
-                      value: player.autoPlayOnDeviceConnected,
-                      onChanged: player.setAutoPlayOnDeviceConnected,
-                    ),
-                    if (player.isBluetoothLyricsSupported) ...[
-                      _SettingsDivider(),
-                      _SettingsSwitchTile(
-                        icon: Icons.directions_car_rounded,
-                        iconColor: colorScheme.primary,
-                        title: '车载蓝牙歌词',
-                        subtitle: '通过蓝牙媒体标题同步实时歌词，也支持车载歌词 App',
-                        value: player.bluetoothLyricsEnabled,
-                        onChanged: player.setBluetoothLyricsEnabled,
-                      ),
-                      if (player.bluetoothLyricsEnabled) ...[
-                        _SettingsDivider(),
-                        _SettingsSwitchTile(
-                          icon: Icons.watch_rounded,
-                          iconColor: colorScheme.primary,
-                          title: '蓝牙标题显示歌词',
-                          subtitle: '普通车机、手环需开启；关闭后媒体标题显示歌名',
-                          value: player.bluetoothLyricsTitleSyncEnabled,
-                          onChanged: player.setBluetoothLyricsTitleSyncEnabled,
-                        ),
-                      ],
-                    ],
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.volume_up_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '音量均衡',
-                      subtitle: '降低各首歌曲音量差异，自动控制音量',
-                      value: player.volumeNormalizationEnabled,
-                      onChanged: player.setVolumeNormalizationEnabled,
-                    ),
-                    _SettingsDivider(),
-                    _SettingsTile(
-                      icon: Icons.graphic_eq_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '音效',
-                      subtitle: player.audioEffectsLabel,
-                      onTap: () => showAudioEffectsSheet(
-                        context: context,
-                        player: player,
+              const SizedBox(height: 8),
+              _SettingsCard(
+                children: [
+                  _SettingsTile(
+                    icon: Icons.high_quality_rounded,
+                    iconColor: colorScheme.primary,
+                    title: '默认音质',
+                    subtitle: player.audioQuality.label,
+                    onTap: () => _selectDefaultAudioQuality(context),
+                  ),
+                  _SettingsDivider(),
+                  _SettingsTile(
+                    icon: Icons.graphic_eq_rounded,
+                    iconColor: colorScheme.primary,
+                    title: '音效',
+                    subtitle: '智能调音、均衡器',
+                    onTap: () => showAudioEffectsSheet(context: context, player: player),
+                  ),
+                  _SettingsDivider(),
+                  _SettingsTile(
+                    icon: Icons.more_horiz_rounded,
+                    iconColor: colorScheme.primary,
+                    title: '更多播放设置',
+                    subtitle: '启动行为、连接设备、歌词与显示',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => PlaybackSettingsPage(player: player),
                       ),
                     ),
-                    _SettingsDivider(),
-                    _SettingsTile(
-                      icon: Icons.bar_chart_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '播放统计',
-                      subtitle: '听歌时长、最常听歌手等',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => PlaybackStatsPage(player: player),
-                        ),
-                      ),
-                    ),
-                    _SettingsDivider(),
-                    _SettingsTile(
-                      icon: Icons.history_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '播放历史',
-                      subtitle: '最近播放的歌曲',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => PlaybackHistoryPage(
-                            api: api,
-                            auth: auth,
-                            player: player,
-                          ),
-                        ),
-                      ),
-                    ),
-                    _SettingsDivider(),
-                    _SettingsTile(
-                      icon: Icons.block_rounded,
-                      title: '后台打断机制',
-                      subtitle: _audioInterruptionSummary(player),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => AudioInterruptionSettingsPage(
-                            player: player,
-                          ),
-                        ),
-                      ),
-                    ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.bar_chart_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '增加听歌时长',
-                      subtitle: '每播放 30 分钟自动同步一次',
-                      value: player.addListeningTimeEnabled,
-                      onChanged: player.setAddListeningTimeEnabled,
-                    ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.stay_current_portrait_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '播放页面保持屏幕常亮',
-                      subtitle: '开启后全屏播放页保持常亮，关闭后跟随系统自动休眠',
-                      value: player.keepScreenOnEnabled,
-                      onChanged: player.setKeepScreenOnEnabled,
-                    ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.blur_on_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '歌词非高亮行高斯模糊',
-                      subtitle: '全屏歌词非当前行呈现景深模糊效果（默认关闭，若卡顿建议关闭）',
-                      value: player.lyricBlurEnabled,
-                      onChanged: player.setLyricBlurEnabled,
-                    ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.sports_esports_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '播放页音乐游戏',
-                      subtitle: '在播放页右下角显示节奏小游戏入口（关闭后可防误触）',
-                      value: player.playerGameEnabled,
-                      onChanged: player.setPlayerGameEnabled,
-                    ),
-                    if (player.isDesktopLyricsSupported) ...[
-                      _SettingsDivider(),
-                      _SettingsSwitchTile(
-                        icon: Icons.lyrics_rounded,
-                        iconColor: colorScheme.primary,
-                        title: '桌面歌词',
-                        subtitle: '在其他应用上方显示歌词悬浮窗',
-                        value: player.desktopLyricsEnabled,
-                        onChanged: (value) async {
-                          await player.setDesktopLyricsEnabled(value);
-                          if (!player.desktopLyricsEnabled && value) {
-                            Toast.error('需要悬浮窗权限才能使用桌面歌词');
-                          }
-                        },
-                      ),
-                      if (player.desktopLyricsEnabled) ...[
-                        _SettingsDivider(),
-                        _SettingsTile(
-                          icon: Icons.tune_rounded,
-                          iconColor: colorScheme.primary,
-                          title: '歌词设置',
-                          subtitle: '透明度、颜色、锁定位置等',
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => DesktopLyricsSettingsPage(player: player),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 24),
-                // Network section
-                _SectionHeader(title: '网络'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              _SectionHeader(title: '网络'),
                 const SizedBox(height: 8),
                 _SettingsCard(
                   children: [

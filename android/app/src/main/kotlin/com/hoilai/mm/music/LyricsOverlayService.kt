@@ -41,6 +41,7 @@ class LyricsOverlayService : Service() {
         const val EXTRA_IS_PLAYING = "is_playing"
         const val EXTRA_TITLE = "title"
         const val EXTRA_ARTIST = "artist"
+        const val EXTRA_COVER_URL = "cover_url"
         const val EXTRA_PROGRESS = "progress"
         const val EXTRA_OPACITY = "opacity"
         const val EXTRA_LOCKED = "locked"
@@ -83,6 +84,9 @@ const val EXTRA_TILT = "tilt"
     private var tvNextLyric: TextView? = null
     private var btnClose: ImageView? = null
     private var btnLock: ImageView? = null
+    private var ivCover: ImageView? = null
+    private var currentTitle: String = ""
+    private var currentArtist: String = ""
     private var layoutParams: WindowManager.LayoutParams? = null
     private var isShowing = false
     private var isAppForeground = false
@@ -120,8 +124,9 @@ const val EXTRA_TILT = "tilt"
                 val next = intent.getStringExtra(EXTRA_NEXT_LYRIC) ?: ""
                 val title = intent.getStringExtra(EXTRA_TITLE) ?: ""
                 val artist = intent.getStringExtra(EXTRA_ARTIST) ?: ""
+                val coverUrl = intent.getStringExtra(EXTRA_COVER_URL) ?: ""
                 if (!isShowing && !isAppForeground) {
-                    showOverlay(title, artist)
+                    showOverlay(title, artist, coverUrl)
                 }
                 updateLyrics(current, next)
             }
@@ -166,7 +171,7 @@ const val EXTRA_TILT = "tilt"
         return START_STICKY
     }
 
-    private fun showOverlay(title: String, artist: String) {
+    private fun showOverlay(title: String, artist: String, coverUrl: String = "") {
         if (isShowing) return
 
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -175,9 +180,21 @@ const val EXTRA_TILT = "tilt"
         overlayView = inflater.inflate(R.layout.overlay_lyrics, null)
 
         karaokeView = overlayView?.findViewById(R.id.tv_current_lyric)
+        ivCover = overlayView?.findViewById(R.id.iv_cover)
+        (ivCover as? android.widget.ImageView)?.clipToOutline = true
+        (ivCover as? android.view.View)?.outlineProvider = object : android.view.ViewOutlineProvider() {
+            override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
+                val d = view.width.coerceAtLeast(1)
+                outline.setOval(0, 0, d, d)
+            }
+        }
         tvNextLyric = overlayView?.findViewById(R.id.tv_next_lyric)
         btnClose = overlayView?.findViewById(R.id.btn_close)
         btnLock = overlayView?.findViewById(R.id.btn_lock)
+
+        currentTitle = title
+        currentArtist = artist
+        coverUrl.takeIf { it.isNotBlank() }?.let { loadCover(it) }
 
         btnClose?.setOnClickListener {
             hideOverlay(userClosed = true)
@@ -207,10 +224,11 @@ const val EXTRA_TILT = "tilt"
             buildWindowFlags(),
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
+            // 参考 CurrentMusicX：默认贴屏幕顶部、水平居中（类似灵动岛）。
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            x = prefs.getInt(KEY_POS_X, 50)
-            y = prefs.getInt(KEY_POS_Y, 100)
+            x = prefs.getInt(KEY_POS_X, 0)
+            y = prefs.getInt(KEY_POS_Y, 40)
         }
 
         setupDragListener(overlayView!!, layoutParams!!)
@@ -222,6 +240,26 @@ const val EXTRA_TILT = "tilt"
         } catch (e: Exception) {
             e.printStackTrace()
         }
+    }
+
+    /** 异步下载封面并设置到 iv_cover（失败静默）。 */
+    private fun loadCover(url: String) {
+        Thread {
+            try {
+                val conn = java.net.URL(url).openConnection()
+                conn.connectTimeout = 8000
+                conn.readTimeout = 8000
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                val bmp = android.graphics.BitmapFactory.decodeStream(conn.getInputStream())
+                if (bmp != null) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        ivCover?.setImageBitmap(bmp)
+                        ivCover?.invalidate()
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }.start()
     }
 
     private fun buildWindowFlags(): Int {
@@ -334,7 +372,7 @@ const val EXTRA_TILT = "tilt"
         karaokePlaying = isPlaying
         karaokeView?.post {
             karaokeView?.progress = karaokeAnchorProgress
-        }
+            }
         if (karaokePlaying && karaokeLineDurationMs > 0 && karaokeAnchorProgress < 1f) {
             startKaraokeTicker()
         } else {

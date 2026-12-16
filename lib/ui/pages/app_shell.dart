@@ -1,4 +1,4 @@
-import 'dart:ui';
+﻿import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../design_tokens.dart';
 import 'package:flutter/services.dart';
@@ -846,32 +846,39 @@ class _LiquidGlassBottomBarState extends State<_LiquidGlassBottomBar>
                     final body = DecoratedBox(
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(100),
-                        // 实测 CurrentMusicX：底栏亮度(51.5) 高于其上方内容(34.3)，
-                        // 说明玻璃是「半透明白提亮」而非深色压暗。这里用白叠加实现。
+                        // 玻璃本体：深色模式用极淡白提亮，浅色模式用高透明白。
+                        // 不用不透明底色，否则背后内容透不过来，就成了灰板。
+                        color: isLiquid
+                            ? null
+                            : (isDark ? const Color(0xFF181D28) : Colors.white),
                         gradient: isLiquid
                             ? LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
                                 colors: isDark
-                                    ? [
-                                        Colors.white.withValues(alpha: .18),
-                                        Colors.white.withValues(alpha: .10),
+                                    ? const [
+                                        // 参考 FlClash 液态：深色下是极淡白提亮（透光），
+                                        // 不是压暗成黑板，背面的页面色能从玻璃里透出来。
+                                        Color(0x33FFFFFF),
+                                        Color(0x1AFFFFFF),
+                                        Color(0x0DFFFFFF),
+                                        Color(0x1FFFFFFF),
                                       ]
-                                    : [
-                                        Colors.white.withValues(alpha: .72),
-                                        Colors.white.withValues(alpha: .50),
+                                    : const [
+                                        Color(0xE6FFFFFF),
+                                        Color(0xC2FFFFFF),
+                                        Color(0xA8FFFFFF),
+                                        Color(0xD9FFFFFF),
                                       ],
                               )
                             : null,
-                        color: isLiquid
-                            ? null
-                            : (isDark ? const Color(0xFF181D28) : Colors.white),
-                        // CurrentMusicX 的高光边很细，过粗会显「厚」。
                         border: Border.all(
-                          color: isDark
-                              ? Colors.white.withValues(alpha: .14)
-                              : (isLiquid
-                                    ? Colors.white.withValues(alpha: .85)
+                          color: isLiquid
+                              ? Colors.white.withValues(
+                                  alpha: isDark ? .10 : .55,
+                                )
+                              : (isDark
+                                    ? Colors.white.withValues(alpha: .14)
                                     : Colors.black.withValues(alpha: .08)),
                           width: 0.8,
                         ),
@@ -902,9 +909,40 @@ class _LiquidGlassBottomBarState extends State<_LiquidGlassBottomBar>
                     );
 
                     if (isLiquid) {
+                      // 按 Salt UI 规范：Regular 玻璃模糊半径仅 2.5dp。
+                      // 之前用 12~28 会把背景糊成一片，完全失去「透」的质感。
+                      final sigma =
+                          2.5 * MediaQuery.devicePixelRatioOf(context) / 2;
+                      // 椒盐材质的质感 = 模糊 + 染色 + **细微噪点**。
+                      // 缺了噪点就只剩一团糊，这是之前「完全不像」的关键。
                       return BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                        child: body,
+                        filter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                        child: Stack(
+                          fit: StackFit.passthrough,
+                          children: [
+                            body,
+                            // 椒盐材质 = 模糊 + 染色 + 细微颗粒。
+                            // 只做模糊会糊成一片，看起来像灰塑料；
+                            // 这层颗粒就是「玻璃有物质感」的来源。
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: CustomPaint(
+                                  painter: GlassGrainPainter(
+                                    color: isDark ? Colors.white : Colors.black,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            // 折射高光边 + 顶部柔光。
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: CustomPaint(
+                                  painter: _GlassRimPainter(isDark: isDark),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       );
                     }
                     return body;
@@ -1200,4 +1238,45 @@ class _LiquidNavItem extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 玻璃折射高光边：上亮下暗的 1px 描边 + 顶部柔光，
+/// 比噪点更像真玻璃，也不会有「磨砂颗粒」的粗糙感。
+class _GlassRimPainter extends CustomPainter {
+  _GlassRimPainter({required this.isDark});
+
+  final bool isDark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(100));
+    final rim = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1
+      ..isAntiAlias = true
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: isDark
+            ? const [Color(0x8CFFFFFF), Color(0x1FFFFFFF), Color(0x08FFFFFF)]
+            : const [Color(0xF2FFFFFF), Color(0x66FFFFFF), Color(0x1AFFFFFF)],
+        stops: const [0, .45, 1],
+      ).createShader(rect);
+    canvas.drawRRect(rrect.deflate(.55), rim);
+
+    final sheen = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.center,
+        colors: [
+          Colors.white.withValues(alpha: isDark ? .10 : .34),
+          Colors.transparent,
+        ],
+      ).createShader(rect);
+    canvas.drawRRect(rrect, sheen);
+  }
+
+  @override
+  bool shouldRepaint(covariant _GlassRimPainter old) => old.isDark != isDark;
 }

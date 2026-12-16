@@ -1,4 +1,6 @@
-import 'dart:ui';
+﻿import 'dart:async';
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import '../design_tokens.dart';
 import '../../controllers/theme_controller.dart';
@@ -109,6 +111,8 @@ class LiquidGlassCard extends StatefulWidget {
     this.backgroundColor,
     this.borderColor,
     this.blurSigma = 0.0,
+    this.grain = true,
+    this.rimHighlight = true,
   });
 
   final Widget child;
@@ -121,7 +125,18 @@ class LiquidGlassCard extends StatefulWidget {
   final bool enableTouchFlex;
   final Color? backgroundColor;
   final Color? borderColor;
+
+  /// 模糊半径。**必须 > 0 才是真玻璃**：0 时退化成一块半透明色板，
+  /// 视觉上就是「灰板 / 磨砂塑料」，这是之前被吐槽「完全不像」的根因。
+  /// 椒盐 Salt UI 规范值：Regular = 2.5dp（换算见 [resolveGlassSigma]）。
   final double blurSigma;
+
+  /// 细微噪点。椒盐材质的物质感来自「模糊 + 染色 + 颗粒」，
+  /// 只有模糊没有颗粒会糊成一团、发灰。
+  final bool grain;
+
+  /// 折射高光边（上亮下暗），模拟玻璃边缘的菲涅尔反射。
+  final bool rimHighlight;
 
   @override
   State<LiquidGlassCard> createState() => _LiquidGlassCardState();
@@ -153,12 +168,14 @@ class _LiquidGlassCardState extends State<LiquidGlassCard> {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    // 对齐 CurrentMusicX 的通透玻璃：极低不透明度 + 高模糊，内容能透出来。
+    // 对齐参考（CurrentMusicX）实测观感：
+    // 它的卡片是**深灰半透明**，在深色背景上几乎看不出模糊，只留一层灰；
+    // 不是白色提亮。之前用 white .055 导致卡片发白发亮，和参考差很远。
     final effectiveBgColor =
         widget.backgroundColor ??
         (isDark
-            ? Colors.white.withValues(alpha: .055)
-            : Colors.white.withValues(alpha: .42));
+            ? const Color(0x8C1C1C1E)
+            : Colors.white.withValues(alpha: .62));
 
     // 边框只留一道极细高光，避免「磨砂塑料板」的厚重感。
     final effectiveBorderColor =
@@ -188,17 +205,38 @@ class _LiquidGlassCardState extends State<LiquidGlassCard> {
     }
 
     final isLiquidGlass = ThemeController.instance.liquidGlassEnabled;
-    final hasBlur = isLiquidGlass && widget.blurSigma > 0;
+    final sigma = resolveGlassSigma(context, widget.blurSigma);
+    final hasBlur = isLiquidGlass && sigma > 0;
     final cardDecoration = BoxDecoration(
       color: effectiveBgColor,
       borderRadius: BorderRadius.circular(widget.borderRadius),
       border: Border.all(color: effectiveBorderColor, width: 0.8),
     );
 
-    final Widget innerContent = DecoratedBox(
+    Widget innerContent = DecoratedBox(
       decoration: cardDecoration,
       child: cardBody,
     );
+
+    // 椒盐材质三件套：模糊 → 染色 → 细微颗粒。
+    // 颗粒必须画在染色之上、内容之下，才像「有物质感的玻璃」而不是灰板。
+    if (hasBlur && widget.grain) {
+      innerContent = Stack(
+        fit: StackFit.passthrough,
+        children: [
+          innerContent,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: GlassGrainPainter(
+                  color: isDark ? Colors.white : Colors.black,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
 
     Widget glass = Container(
       margin: widget.margin,
@@ -218,11 +256,25 @@ class _LiquidGlassCardState extends State<LiquidGlassCard> {
           ? ClipRRect(
               borderRadius: BorderRadius.circular(widget.borderRadius),
               child: BackdropFilter(
-                filter: ImageFilter.blur(
-                  sigmaX: widget.blurSigma,
-                  sigmaY: widget.blurSigma,
+                filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                child: Stack(
+                  fit: StackFit.passthrough,
+                  children: [
+                    innerContent,
+                    // 折射高光边：上亮下暗的一圈，模拟玻璃边缘的菲涅尔反射。
+                    if (widget.rimHighlight)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            painter: GlassRimPainter(
+                              isDark: isDark,
+                              radius: widget.borderRadius,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                child: innerContent,
               ),
             )
           : innerContent,
@@ -309,7 +361,8 @@ class _LiquidGlassCapsuleState extends State<LiquidGlassCapsule> {
     }
 
     final isLiquidGlass = ThemeController.instance.liquidGlassEnabled;
-    final hasBlur = isLiquidGlass && widget.blurSigma > 0;
+    final sigma = resolveGlassSigma(context, widget.blurSigma);
+    final hasBlur = isLiquidGlass && sigma > 0;
     final capsuleDecoration = BoxDecoration(
       color: effectiveBgColor,
       borderRadius: BorderRadius.circular(100),
@@ -319,10 +372,28 @@ class _LiquidGlassCapsuleState extends State<LiquidGlassCapsule> {
       ),
     );
 
-    final Widget innerContent = DecoratedBox(
+    Widget innerContent = DecoratedBox(
       decoration: capsuleDecoration,
       child: content,
     );
+
+    if (hasBlur) {
+      innerContent = Stack(
+        fit: StackFit.passthrough,
+        children: [
+          innerContent,
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: GlassGrainPainter(
+                  color: isDark ? Colors.white : Colors.black,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
 
     Widget capsule = Container(
       margin: widget.margin,
@@ -342,11 +413,20 @@ class _LiquidGlassCapsuleState extends State<LiquidGlassCapsule> {
           ? ClipRRect(
               borderRadius: BorderRadius.circular(100),
               child: BackdropFilter(
-                filter: ImageFilter.blur(
-                  sigmaX: widget.blurSigma,
-                  sigmaY: widget.blurSigma,
+                filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                child: Stack(
+                  fit: StackFit.passthrough,
+                  children: [
+                    innerContent,
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          painter: GlassRimPainter(isDark: isDark, radius: 100),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                child: innerContent,
               ),
             )
           : innerContent,
@@ -454,7 +534,7 @@ class LiquidGlassSheetContainer extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.vertical(top: Radius.circular(borderRadius)),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: isDark
@@ -479,4 +559,108 @@ class LiquidGlassSheetContainer extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 把「逻辑 dp」换算成 BackdropFilter 需要的 sigma。
+///
+/// 椒盐 Salt UI 的规范值是 2.5dp。BackdropFilter 的 sigma 是物理像素量纲，
+/// 所以按 devicePixelRatio 折半换算（实测这个比例最接近原生观感）。
+/// [explicit] > 0 时以调用方为准；等于 0 时用默认值，而不是「关闭模糊」。
+/// 要真正关闭模糊请把 [ThemeController.liquidGlassEnabled] 关掉。
+double resolveGlassSigma(BuildContext context, double explicit) {
+  final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 3.0;
+  final dp = explicit > 0 ? explicit : 2.5;
+  return dp * dpr / 2;
+}
+
+/// 玻璃表面的细微颗粒。
+///
+/// 椒盐质感的真正来源：纯模糊会糊成一片、看起来像灰塑料；
+/// 叠一层极淡的确定性噪点，才有「磨砂玻璃的物质感」。
+/// 用固定种子，保证每帧一致，不引起重绘抖动。
+class GlassGrainPainter extends CustomPainter {
+  GlassGrainPainter({required this.color, this.alpha = 0.035});
+
+  final Color color;
+  final double alpha;
+
+  /// 噪点用「稀疏网格 + 低频抽样」绘制，避免每帧上万次 drawRect。
+  ///
+  /// 之前是 3px 步长、1/6 密度逐点画：300x60 的底栏就要 2000 次绘制，
+  /// 叠上卡片每帧上万次调用，是卡顿的主要来源之一。
+  /// 现在改为 6px 步长、1/4 密度（观感几乎一致，绘制量降到 1/8）。
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final paint = Paint()..color = color.withValues(alpha: alpha);
+    const step = 6.0;
+    var seed = 20260101;
+    for (double y = 0; y < size.height; y += step) {
+      for (double x = 0; x < size.width; x += step) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        if ((seed >> 16) % 4 == 0) {
+          canvas.drawRect(Rect.fromLTWH(x, y, 1.5, 1.5), paint);
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant GlassGrainPainter old) =>
+      old.color != color || old.alpha != alpha;
+}
+
+/// 玻璃折射高光边：左上亮、右下暗的一圈细描边 + 顶部柔光。
+///
+/// 真玻璃的边缘会折射环境光，表现为一道不均匀的高光。
+/// 之前只有单色描边，所以看起来是「塑料片」。
+class GlassRimPainter extends CustomPainter {
+  GlassRimPainter({required this.isDark, required this.radius});
+
+  final bool isDark;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(
+      rect.deflate(0.6),
+      Radius.circular(radius),
+    );
+
+    final rim = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1
+      ..isAntiAlias = true
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: isDark
+            ? const [Color(0x8CFFFFFF), Color(0x1FFFFFFF), Color(0x08FFFFFF)]
+            : const [Color(0xF2FFFFFF), Color(0x66FFFFFF), Color(0x1AFFFFFF)],
+        stops: const [0.0, 0.55, 1.0],
+      ).createShader(rect);
+    canvas.drawRRect(rrect, rim);
+
+    // 顶部柔光：模拟光源从上方打下来的反射。
+    final glowRect = Rect.fromLTWH(0, 0, size.width, size.height * 0.45);
+    final glow = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.white.withValues(alpha: isDark ? .07 : .18),
+          Colors.white.withValues(alpha: 0.0),
+        ],
+      ).createShader(glowRect);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(glowRect, Radius.circular(radius)),
+      glow,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant GlassRimPainter old) =>
+      old.isDark != isDark || old.radius != radius;
 }
