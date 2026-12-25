@@ -70,7 +70,12 @@ class AppVersionInfo {
   }
 
   /// GitHub Releases latest API / 自定义清单解析（「祈」通道）。
-  factory AppVersionInfo.fromQiReleaseJson(Map<String, dynamic> json) {
+  ///
+  /// [platform] 决定从发布资源里挑哪个安装包：安卓取 `.apk`，iOS 取 `.ipa`。
+  factory AppVersionInfo.fromQiReleaseJson(
+    Map<String, dynamic> json, {
+    AppUpdatePlatform platform = AppUpdatePlatform.android,
+  }) {
     final isGitHubRelease = json.containsKey('tag_name');
     final tag = asString(json['tag_name']) ?? '';
     final versionName =
@@ -81,10 +86,12 @@ class AppVersionInfo {
     String downloadUrl = asString(json['downloadUrl']) ?? '';
     if (downloadUrl.isEmpty && isGitHubRelease) {
       final assets = json['assets'];
+      final assetExtension =
+          platform == AppUpdatePlatform.ios ? '.ipa' : '.apk';
       if (assets is List) {
         for (final asset in assets) {
           final name = asString(asMap(asset)['name'])?.toLowerCase() ?? '';
-          if (name.endsWith('.apk')) {
+          if (name.endsWith(assetExtension)) {
             downloadUrl =
                 asString(asMap(asset)['browser_download_url']) ?? '';
             if (downloadUrl.isNotEmpty) break;
@@ -113,7 +120,7 @@ class AppVersionInfo {
       }
     }
     return AppVersionInfo(
-      platform: AppUpdatePlatform.android.apiValue,
+      platform: platform.apiValue,
       versionName: versionName,
       versionCode: versionCode,
       updateContent: body,

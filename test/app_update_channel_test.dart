@@ -66,6 +66,31 @@ void main() {
     expect(info.updateContent, contains('祈版更新'));
   });
 
+  test('iOS 从 GitHub Releases 提取 .ipa 资产而非 .apk', () {
+    final info = AppVersionInfo.fromQiReleaseJson(
+      {
+        'tag_name': 'v4.1.3',
+        'body': '祈版 iOS 更新\nversionCode: 413',
+        'assets': [
+          {
+            'name': 'KA-Music-v4.1.3.apk',
+            'browser_download_url': 'https://example.com/qi-413.apk',
+          },
+          {
+            'name': 'KA-Music-v4.1.3.ipa',
+            'browser_download_url': 'https://example.com/qi-413.ipa',
+          },
+        ],
+      },
+      platform: AppUpdatePlatform.ios,
+    );
+    expect(info.channel, AppUpdateChannel.qi);
+    expect(info.platform, AppUpdatePlatform.ios.apiValue);
+    expect(info.versionName, '4.1.3');
+    expect(info.versionCode, 413);
+    expect(info.downloadUrl, 'https://example.com/qi-413.ipa');
+  });
+
   test('双通道独立检测：原作者失败时祈仍可返回更新', () async {
     await AppConfig.saveQiUpdateUrl('https://example.com/qi-update.json');
     final client = MockClient((request) async {

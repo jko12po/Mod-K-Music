@@ -145,7 +145,7 @@ Future<void> showAppUpdatesSheet({
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '魔改版由「祈」独立发布，更新包来自 GitHub Releases',
+                    _platformIntro(AppUpdateService.currentPlatform),
                     style: Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
                       color: Theme.of(
                         sheetContext,
@@ -197,7 +197,7 @@ class _QiUpdateCard extends StatelessWidget {
                 Icon(Icons.auto_awesome_rounded, color: colorScheme.primary),
                 const SizedBox(width: 8),
                 Text(
-                  '「祈」魔改版更新',
+                  '「祈」${_platformLabel(AppUpdateService.currentPlatform)}更新',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w900,
                   ),
@@ -259,6 +259,14 @@ class _QiUpdateCard extends StatelessWidget {
       ),
     );
   }
+}
+
+String _platformLabel(AppUpdatePlatform platform) =>
+    platform == AppUpdatePlatform.ios ? 'iOS' : '安卓';
+
+String _platformIntro(AppUpdatePlatform platform) {
+  final pkg = platform == AppUpdatePlatform.ios ? 'IPA' : 'APK';
+  return '魔改版由「祈」独立发布 · 当前平台将获取最新 $pkg 安装包';
 }
 
 class _MarkdownContent extends StatelessWidget {

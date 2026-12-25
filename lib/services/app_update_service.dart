@@ -43,14 +43,24 @@ class AppUpdateService {
 
   static const _updateChannel = MethodChannel('kgka_music_hl/update');
 
+  /// 当前运行平台对应的更新平台（安卓 / iOS）。
+  static AppUpdatePlatform get currentPlatform {
+    if (kIsWeb) return AppUpdatePlatform.android;
+    return defaultTargetPlatform == TargetPlatform.iOS
+        ? AppUpdatePlatform.ios
+        : AppUpdatePlatform.android;
+  }
+
   static bool get isSupportedPlatform {
-    return !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    return !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
   }
 
   /// 兼容旧调用：只检测原作者通道。
   Future<AppVersionInfo?> checkForUpdate() async {
     if (!isSupportedPlatform) return null;
-    final latest = await _api.latestAppVersion(AppUpdatePlatform.android);
+    final latest = await _api.latestAppVersion(currentPlatform);
     return latest.isNewerThanCurrent ? latest : null;
   }
 
@@ -100,15 +110,19 @@ class AppUpdateService {
     if (json.isEmpty) {
       throw StateError('「祈」更新源返回为空');
     }
-    final version = AppVersionInfo.fromQiReleaseJson(json);
+    final version = AppVersionInfo.fromQiReleaseJson(
+      json,
+      platform: currentPlatform,
+    );
     if (!version.hasDownloadUrl) {
       throw StateError('「祈」更新源未提供安装包下载地址');
     }
     return version.isNewerThanCurrent ? version : null;
   }
 
-  /// 一键更新：优先走原生 DownloadManager 下载并拉起安装器，
-  /// 原生通道不可用时退回浏览器打开链接。
+  /// 一键更新：
+  /// - 安卓：走原生 DownloadManager 下载 APK 并拉起系统安装器；
+  /// - iOS：打开浏览器下载 IPA（iOS 需侧载工具重签名安装，系统不允许直接装）。
   Future<void> downloadAndInstall(AppVersionInfo version) async {
     if (!version.hasDownloadUrl) {
       throw StateError('更新包下载地址为空');
@@ -134,6 +148,7 @@ class AppUpdateService {
       }
     }
 
+    // iOS 或原生通道不可用时：打开浏览器到安装包下载地址。
     final success = await launchUrl(
       uri,
       mode: LaunchMode.externalApplication,
