@@ -4,8 +4,8 @@ class AppConfig {
   const AppConfig._();
 
   static const appName = 'KA Music';
-  static const appVersion = '4.0.0';
-  static const appVersionCode = '400';
+  static const appVersion = '4.1.0';
+  static const appVersionCode = '410';
 
   static const _defaultApiBaseUrl = 'https://music.api.hoilai.cn';
   static const _customBaseUrlKey = 'settings.custom_api_base_url';
@@ -15,7 +15,7 @@ class AppConfig {
   /// 也可在「关于」页面随时修改，互不干扰原作者更新通道。
   static const qiUpdateManifestUrl = String.fromEnvironment(
     'KA_MUSIC_QI_UPDATE_URL',
-    defaultValue: '',
+    defaultValue: 'https://api.github.com/repos/jko12po/Mod-K-Music/releases/latest',
   );
   static const _qiUpdateUrlKey = 'settings.qi_update_url';
 
