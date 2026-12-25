@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../services/splash_settings.dart';
-import '../design_tokens.dart';
 import '../widgets/toast.dart';
 
 /// 开屏设置：独立二级页面，保持主设置页简洁。

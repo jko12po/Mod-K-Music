@@ -138,9 +138,54 @@ class MusicApi {
     return UserProfile.fromJson(json);
   }
 
+  /// 当前用户歌单（单页）。
+  ///
+  /// 只取一页；需要完整列表（自建 + 收藏可能超过 100 条）请用
+  /// [userPlaylistsAll]。
   Future<List<PlaylistSummary>> userPlaylists({
     int page = 1,
     int pageSize = 30,
+  }) async {
+    final playlists = await _fetchUserPlaylistsPage(
+      page: page,
+      pageSize: pageSize,
+    );
+    return _orderUserPlaylistsForDisplay(playlists);
+  }
+
+  /// 拉取当前用户的全部歌单（自动翻页）。
+  ///
+  /// 酷狗 `/user/playlist` 单页最多 100 条；歌单较多的账号超过一页时，只取
+  /// 第一页会表现为「自建歌单同步不全」（issue #209）。这里按页拉取直到某页
+  /// 不足 [pageSize] 或没有新条目（服务端忽略 page 参数时避免死循环），
+  /// 合并去重后再统一排序——排序必须放在合并之后，否则每页各自反转会乱序。
+  Future<List<PlaylistSummary>> userPlaylistsAll({
+    int pageSize = 100,
+    int maxPages = 10,
+  }) async {
+    final all = <PlaylistSummary>[];
+    final seenIds = <String>{};
+    for (var page = 1; page <= maxPages; page++) {
+      final items = await _fetchUserPlaylistsPage(
+        page: page,
+        pageSize: pageSize,
+      );
+      if (items.isEmpty) break;
+      var added = 0;
+      for (final item in items) {
+        if (seenIds.add(item.id)) {
+          all.add(item);
+          added++;
+        }
+      }
+      if (items.length < pageSize || added == 0) break;
+    }
+    return _orderUserPlaylistsForDisplay(all);
+  }
+
+  Future<List<PlaylistSummary>> _fetchUserPlaylistsPage({
+    required int page,
+    required int pageSize,
   }) async {
     final json = asMap(
       await _client.get('/user/playlist', {'page': page, 'pagesize': pageSize}),
@@ -176,10 +221,9 @@ class MusicApi {
         )
         .where((item) => item.id.isNotEmpty)
         .toList();
-    final orderedPlaylists = _orderUserPlaylistsForDisplay(playlists);
     _debugPlaylistLogObject(
       'parsed item fields',
-      orderedPlaylists
+      playlists
           .map(
             (item) => {
               'title': item.title,
@@ -200,7 +244,7 @@ class MusicApi {
           )
           .toList(),
     );
-    return orderedPlaylists;
+    return playlists;
   }
 
   Future<List<PlaylistSummary>> recommendedPlaylists({
@@ -477,8 +521,44 @@ class MusicApi {
     return UpgradeVipResult.fromJson(json);
   }
 
-  Future<void> addListeningTime() async {
-    await _client.post('/listen/timeadd');
+  /// 查询服务端听歌等级累计时长（秒）。
+  ///
+  /// `POST /listen/timeadd` 不带参数时为查询模式，返回 `data.d_sec`
+  /// 即服务端累计听歌秒数，用于上报时的基线。未登录或响应无效时返回 null。
+  Future<int?> listeningGradeSeconds() async {
+    final json = asMap(await _client.postEnvelope('/listen/timeadd'));
+    if (!_gradeResponseAccepted(json)) return null;
+    final data = asMap(json['data']);
+    final raw = data['d_sec'];
+    final seconds = raw is num ? raw.toInt() : asInt(raw);
+    if (seconds == null || seconds < 0) return null;
+    return seconds;
+  }
+
+  /// 上报本次新增听歌时长（上报模式）。
+  ///
+  /// `d_sec` 为服务端基线累计秒数，`diff_sec` 为本次新增秒数，两者必须同时
+  /// 传入才会进入上报模式。返回服务端是否接受本次入账。
+  Future<bool> reportListeningTime({
+    required int baselineSeconds,
+    required int deltaSeconds,
+  }) async {
+    final json = asMap(
+      await _client.postEnvelope(
+        '/listen/timeadd',
+        query: {'d_sec': baselineSeconds, 'diff_sec': deltaSeconds},
+      ),
+    );
+    return _gradeResponseAccepted(json);
+  }
+
+  bool _gradeResponseAccepted(Map<String, dynamic> json) {
+    if (json.isEmpty) return false;
+    final status = asInt(json['status']);
+    if (status != null && (status == 0 || status >= 400)) return false;
+    final errorCode = asInt(json['error_code']) ?? asInt(json['errcode']);
+    if (errorCode != null && errorCode != 0) return false;
+    return true;
   }
 
   Future<AppVersionInfo> latestAppVersion(AppUpdatePlatform platform) async {
@@ -884,6 +964,74 @@ class MusicApi {
     return allSongs;
   }
 
+  /// Read every playlist row, including unavailable tracks and duplicates.
+  Future<List<Song>> playlistSongsForExport(String id) async {
+    const pageSize = 200;
+    final songs = <Song>[];
+    int? total;
+    int? initialVersion;
+    var page = 1;
+    while (true) {
+      final data = await _playlistTrackData(id, page: page, pageSize: pageSize);
+      final items = data['songs'];
+      final count = asInt(data['count']);
+      final offset = asInt(data['begin_idx']);
+      total ??= count;
+      if (page == 1) {
+        initialVersion = asInt(asMap(data['list_info'])['list_ver']);
+      }
+      if (items is! List ||
+          asInt(data['status']) == 0 ||
+          (asInt(data['error_code']) ?? 0) != 0 ||
+          (count != null && count != total) ||
+          (offset != null && offset != songs.length)) {
+        throw ApiException('歌单数据不完整，请重试');
+      }
+      for (final item in items) {
+        if (item is! Map<String, dynamic>) {
+          throw ApiException('歌单数据不完整，请重试');
+        }
+        songs.add(Song.fromPlaylist(item));
+      }
+      if (total != null) {
+        if (songs.length == total) break;
+        if (items.isEmpty || songs.length > total) {
+          throw ApiException('歌单数据不完整，请重试');
+        }
+      } else if (items.length < pageSize) {
+        break;
+      }
+      page++;
+    }
+
+    if (page > 1 && initialVersion != null) {
+      // Only the first page exposes the playlist version. Recheck it after
+      // paging to detect changes that leave the track count unchanged.
+      final data = await _playlistTrackData(id, page: 1, pageSize: 1);
+      final version = asInt(asMap(data['list_info'])['list_ver']);
+      final count = asInt(data['count']);
+      if (version != initialVersion ||
+          asInt(data['status']) == 0 ||
+          (asInt(data['error_code']) ?? 0) != 0 ||
+          (count != null && count != songs.length)) {
+        throw ApiException('导出期间歌单已变更，请重试');
+      }
+    }
+    return songs;
+  }
+
+  Future<Map<String, dynamic>> _playlistTrackData(
+    String id, {
+    required int page,
+    required int pageSize,
+  }) async => asMap(
+    await _client.get('/playlist/track/all', {
+      'id': id,
+      'page': page,
+      'pagesize': pageSize,
+    }),
+  );
+
   Future<SongPage> playlistSongPage(
     String id, {
     int page = 1,
@@ -1051,7 +1199,9 @@ class MusicApi {
 
   void _checkPlaylistMutation(dynamic result) {
     final json = asMap(result);
-    if (asInt(json['status']) == 0 || json['success'] == false ||
+    if (asInt(json['status']) == 0 ||
+        json['success'] == false ||
+        (asInt(json['error_code']) ?? 0) != 0 ||
         (json['code'] != null && ![0, 200].contains(asInt(json['code'])))) {
       throw ApiException('歌单操作失败${_failureSuffix(json)}');
     }
@@ -1067,10 +1217,11 @@ class MusicApi {
         .where((id) => id.isNotEmpty)
         .join(',');
     if (fileIds.isEmpty) return;
-    await _client.post(
+    final result = await _client.post(
       '/playlist/tracks/del',
       query: {'listid': listId, 'fileids': fileIds},
     );
+    _checkPlaylistMutation(result);
   }
 
   Map<String, Object?> _songAddPayload(Song song) {

@@ -1,4 +1,3 @@
-﻿import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -33,8 +32,12 @@ class LiquidGlassBackground extends StatelessWidget {
       alpha: isDark ? 0.12 : 0.05,
     );
 
+    final hasCustomBackground = ThemeController.instance.backgroundEnabled;
+
     return DecoratedBox(
-      decoration: BoxDecoration(color: baseBgColor),
+      decoration: BoxDecoration(
+        color: hasCustomBackground ? Colors.transparent : baseBgColor,
+      ),
       child: Stack(
         fit: StackFit.expand,
         children: [

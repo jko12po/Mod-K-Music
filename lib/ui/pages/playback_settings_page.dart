@@ -1,8 +1,7 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../../controllers/player_controller.dart';
 import '../design_tokens.dart';
-import '../../services/desktop_lyrics_service.dart';
 import 'desktop_lyrics_settings_page.dart';
 
 /// 更多播放设置：从主设置页拆出的二级页面，保持主页简洁。
@@ -13,7 +12,6 @@ class PlaybackSettingsPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('更多播放设置')),
       body: AnimatedBuilder(
@@ -21,17 +19,6 @@ class PlaybackSettingsPage extends StatelessWidget {
         builder: (context, _) => ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
-            _Section(title: '音质'),
-            _Card(children: [
-              _Switch(
-                icon: Icons.auto_awesome_rounded,
-                title: '智能音质',
-                subtitle: '播放失败时自动降级音质重试',
-                value: player.smartQualityEnabled,
-                onChanged: player.setSmartQualityEnabled,
-              ),
-            ]),
-            const SizedBox(height: 20),
             _Section(title: '桌面悬浮歌词'),
             _Card(children: [
               _Switch(
@@ -58,20 +45,12 @@ class PlaybackSettingsPage extends StatelessWidget {
             const SizedBox(height: 20),
             _Section(title: '启动与连接'),
             _Card(children: [
-              _Switch(
-                icon: Icons.power_settings_new_rounded,
-                title: '开机自启播放',
-                subtitle: '打开应用时自动加载并播放推荐歌单',
-                value: player.autoPlayOnStartupEnabled,
-                onChanged: player.setAutoPlayOnStartupEnabled,
-              ),
-              const Divider(height: 1),
-              _Switch(
-                icon: Icons.restore_rounded,
-                title: '恢复上次播放列表',
-                subtitle: '打开应用时恢复上一次的播放列表（与开机自启互斥）',
-                value: player.resumeLastPlaylistOnStartupEnabled,
-                onChanged: player.setResumeLastPlaylistOnStartupEnabled,
+              ListTile(
+                leading: const Icon(Icons.power_settings_new_rounded),
+                title: const Text('启动时'),
+                subtitle: Text(_startupBehaviorLabel()),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => _selectStartupBehavior(context),
               ),
               const Divider(height: 1),
               _Switch(
@@ -136,14 +115,6 @@ class PlaybackSettingsPage extends StatelessWidget {
             _Section(title: '歌词与显示'),
             _Card(children: [
               _Switch(
-                icon: Icons.blur_on_rounded,
-                title: '歌词非高亮行高斯模糊',
-                subtitle: '非当前行呈现景深模糊（卡顿建议关闭）',
-                value: player.lyricBlurEnabled,
-                onChanged: player.setLyricBlurEnabled,
-              ),
-              const Divider(height: 1),
-              _Switch(
                 icon: Icons.screen_lock_rotation_rounded,
                 title: '播放页保持屏幕常亮',
                 subtitle: '关闭后跟随系统自动休眠',
@@ -174,6 +145,77 @@ class PlaybackSettingsPage extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  String _startupBehaviorLabel() {
+    if (player.resumeLastPlaylistOnStartupEnabled) return '恢复上次播放列表';
+    if (player.autoPlayOnStartupEnabled) return '播放推荐歌单';
+    return '不自动播放';
+  }
+
+  /// 与设置主页的「启动时」三选一保持一致，避免这里保留两套已合并的旧开关。
+  Future<void> _selectStartupBehavior(BuildContext context) async {
+    final current = player.resumeLastPlaylistOnStartupEnabled
+        ? 1
+        : player.autoPlayOnStartupEnabled
+        ? 2
+        : 0;
+    final options = [
+      (0, '不自动播放', '打开应用后停留在首页，由你手动选择播放'),
+      (1, '恢复上次播放列表', '自动加载并播放上一次播放的列表'),
+      (2, '播放推荐歌单', '自动加载并播放推荐歌单'),
+    ];
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (sheetContext) {
+        final colorScheme = Theme.of(sheetContext).colorScheme;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '启动时',
+                  style: Theme.of(
+                    sheetContext,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 8),
+                for (final item in options) ...[
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      item.$1 == current
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_off_rounded,
+                      color: item.$1 == current
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    title: Text(item.$2),
+                    subtitle: Text(item.$3),
+                    onTap: () => Navigator.of(sheetContext).pop(item.$1),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (selected == null) return;
+    if (selected == 0) {
+      await player.setAutoPlayOnStartupEnabled(false);
+      await player.setResumeLastPlaylistOnStartupEnabled(false);
+    } else if (selected == 1) {
+      await player.setResumeLastPlaylistOnStartupEnabled(true);
+    } else {
+      await player.setAutoPlayOnStartupEnabled(true);
+    }
   }
 }
 

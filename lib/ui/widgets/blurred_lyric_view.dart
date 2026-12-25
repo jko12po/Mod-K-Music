@@ -82,7 +82,8 @@ class _BlurredLyricViewState extends State<BlurredLyricView>
   void didUpdateWidget(covariant BlurredLyricView oldWidget) {
     if (widget.style != oldWidget.style ||
         widget.maxBlurSigma != oldWidget.maxBlurSigma ||
-        widget.blurStep != oldWidget.blurStep) {
+        widget.blurStep != oldWidget.blurStep ||
+        widget.glowSigma != oldWidget.glowSigma) {
       onStyleChange();
     }
     super.didUpdateWidget(oldWidget);
@@ -170,6 +171,22 @@ class _BlurredLyricPainter extends LyricPainter {
   final double blurStep;
   final double glowSigma;
 
+  /// 按模糊强度缓存 Paint（sigma 离散取值很少），避免每帧为每一行
+  /// 重新分配 ImageFilter 与 Paint 对象。
+  static final Map<int, Paint> _blurPaintCache = {};
+
+  /// 只对当前行上下各这么多行做真实模糊，更远的行用透明度代替。
+  static const int _blurLineLimit = 2;
+
+  static Paint _blurPaintFor(double sigma) {
+    final key = (sigma * 100).round();
+    return _blurPaintCache.putIfAbsent(
+      key,
+      () =>
+          Paint()..imageFilter = ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+    );
+  }
+
   @override
   void drawLine(
     Canvas canvas,
@@ -179,7 +196,20 @@ class _BlurredLyricPainter extends LyricPainter {
     bool isInAnchorArea,
   ) {
     final distance = (index - playIndex).abs();
-    final shouldStaySharp = distance == 0 || (isSelecting && isInAnchorArea);
+    // 当前行和紧邻行始终保持可读；更远的歌词才按距离渐进模糊。
+    final shouldStaySharp = distance <= 1 || (isSelecting && isInAnchorArea);
+    // 明确给出图层边界：只包住当前行文字 + 模糊扩散留白，避免每帧
+    // 创建整倍歌词视口大小的离屏层（这是掉帧的主因）。
+    final lineWidth = math.max(metric.width, metric.activeWidth);
+    final lineHeight =
+        math.max(metric.height, metric.activeHeight) + metric.translationHeight;
+    const pad = 12.0;
+    final bounds = Rect.fromLTWH(
+      -pad,
+      -pad,
+      lineWidth + pad * 2,
+      lineHeight + pad * 2,
+    );
     if (shouldStaySharp) {
       // 辉光：当前行先画一层模糊副本打底，再画清晰原文。只画一层，
       // 叠加多层会成倍提高亮度导致刺眼。flutter_lyric 的 painter 不读
@@ -188,14 +218,13 @@ class _BlurredLyricPainter extends LyricPainter {
         final glowPaint = Paint()
           ..imageFilter = ImageFilter.blur(sigmaX: glowSigma, sigmaY: glowSigma)
           ..color = const Color(0x99FFFFFF); // 半透明打底，避免过曝
-        canvas.saveLayer(null, glowPaint);
+        canvas.saveLayer(bounds, glowPaint);
         super.drawLine(canvas, metric, size, index, isInAnchorArea);
         canvas.restore();
       }
       super.drawLine(canvas, metric, size, index, isInAnchorArea);
       return;
     }
-
     if (maxBlurSigma <= 0) {
       super.drawLine(canvas, metric, size, index, isInAnchorArea);
       return;
@@ -207,27 +236,22 @@ class _BlurredLyricPainter extends LyricPainter {
     if (distance > _blurLineLimit) {
       final fade = (1.0 - (distance - _blurLineLimit) * 0.18).clamp(0.15, 0.9);
       final fadePaint = Paint()..color = Colors.white.withValues(alpha: fade);
-      canvas.saveLayer(null, fadePaint);
+      canvas.saveLayer(bounds, fadePaint);
       super.drawLine(canvas, metric, size, index, isInAnchorArea);
       canvas.restore();
       return;
     }
 
-    final sigma = math.min(maxBlurSigma, blurStep * distance).toDouble();
+    final sigma = math.min(maxBlurSigma, blurStep * (distance - 1)).toDouble();
     if (sigma <= 0) {
       super.drawLine(canvas, metric, size, index, isInAnchorArea);
       return;
     }
 
-    final blurPaint = Paint()
-      ..imageFilter = ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
-    canvas.saveLayer(null, blurPaint);
+    canvas.saveLayer(bounds, _blurPaintFor(sigma));
     super.drawLine(canvas, metric, size, index, isInAnchorArea);
     canvas.restore();
   }
-
-  /// 只对当前行上下各这么多行做真实模糊，更远的行用透明度代替。
-  static const int _blurLineLimit = 2;
 
   @override
   bool shouldRepaint(covariant _BlurredLyricPainter oldDelegate) {

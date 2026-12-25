@@ -19,7 +19,7 @@ class ShareService {
     String text, {
     String subject = 'KA Music 分享',
   }) {
-    return Share.share(text, subject: subject);
+    return SharePlus.instance.share(ShareParams(text: text, subject: subject));
   }
 
   /// 分享歌曲卡片：优先分享封面图片（微信/QQ/朋友圈可识别为图片卡片）。
@@ -39,17 +39,22 @@ class ShareService {
           final dir = await getTemporaryDirectory();
           final file = File('${dir.path}/ka_share_song.jpg');
           await file.writeAsBytes(response.bodyBytes, flush: true);
-          return Share.shareXFiles(
-            [XFile(file.path, mimeType: 'image/jpeg')],
+          return await SharePlus.instance.share(ShareParams(
+            files: [XFile(file.path, mimeType: 'image/jpeg')],
             text: '$caption\n来自 KA Music',
             subject: 'KA Music 歌曲分享',
-          );
+          ));
         }
       } catch (error) {
         debugPrint('[KA Music][share] 封面下载失败，退化为文字: $error');
       }
     }
-    return Share.share('$caption\n来自 KA Music', subject: 'KA Music 歌曲分享');
+    return SharePlus.instance.share(
+      ShareParams(
+        text: '$caption\n来自 KA Music',
+        subject: 'KA Music 歌曲分享',
+      ),
+    );
   }
 
   /// 分享本地音频文件（已下载的歌曲），微信/QQ 可作为文件/音乐发送。
@@ -57,10 +62,10 @@ class ShareService {
     required String filePath,
     required String caption,
   }) {
-    return Share.shareXFiles(
-      [XFile(filePath)],
+    return SharePlus.instance.share(ShareParams(
+      files: [XFile(filePath)],
       text: caption,
       subject: 'KA Music 歌曲分享',
-    );
+    ));
   }
 }

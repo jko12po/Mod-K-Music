@@ -15,15 +15,18 @@ import 'controllers/listen_together_controller.dart';
 import 'controllers/theme_controller.dart';
 import 'core/api_client.dart';
 import 'services/cache_service.dart';
+import 'services/app_events.dart';
 import 'services/deep_link_service.dart';
 import 'services/device_info_service.dart';
 import 'services/log_service.dart';
+import 'services/local_playback_path.dart';
 import 'services/search_ui_settings.dart';
 import 'services/download_service.dart';
 import 'services/music_audio_handler.dart';
 import 'services/music_api.dart';
 import 'services/performance_settings.dart';
 import 'services/splash_settings.dart';
+import 'services/widget_sync_service.dart';
 import 'ui/pages/splash_page.dart';
 import 'ui/adaptive_layout.dart';
 import 'ui/app_theme.dart';
@@ -98,6 +101,7 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
   late final AuthController _auth;
   late final PlayerController _player;
   late final ThemeController _theme;
+  late final WidgetSyncService _widgetSync;
   late final LocalMusicController _localMusic;
   late final ListenTogetherController _listenTogether;
 
@@ -122,8 +126,22 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
     _wireSystemMediaFavorite();
     _auth.restore();
     _downloads.initialize();
-    _restorePlaybackState();
-    DeepLinkService.initialize(player: _player, api: _api);
+    // 先清理上次的播放别名缓存，再恢复播放：clearCache 会整目录删除别名，
+    // 若与恢复播放并发，可能把恢复过程中刚建好的别名删掉导致首次播放失败。
+    // 别名只是符号链接/副本，删掉不影响源文件。
+    unawaited(
+      LocalPlaybackPath.clearCache().whenComplete(() {
+        if (mounted) _restorePlaybackState();
+      }),
+    );
+    DeepLinkService.initialize(
+      player: _player,
+      api: _api,
+      auth: _auth,
+      onOpenPlayer: AppEvents.requestOpenPlayer,
+    );
+    _widgetSync = WidgetSyncService(player: _player, auth: _auth);
+    _widgetSync.start();
   }
 
   /// 把收藏能力接入系统媒体通知（锁屏/状态栏下拉的播放器）。
@@ -256,6 +274,7 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
     _downloads.dispose();
     _localMusic.dispose();
     _downloadService.dispose();
+    _widgetSync.dispose();
     _client.close();
     super.dispose();
   }
@@ -274,8 +293,7 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
     }
   }
 
-  @override
-  /// 首次进入显示开屏动画，之后直接进主界面。
+  /// 首次进入显示开屏，动画结束后直接进入主界面。
   Widget _buildHome() {
     final content = AnimatedBuilder(
       animation: _auth,
@@ -305,6 +323,7 @@ class _KaMusicAppState extends State<KaMusicApp> with WidgetsBindingObserver {
 
   bool _splashShown = false;
 
+  @override
   Widget build(BuildContext context) {
     _theme.applyOrientations(AdaptiveLayout.isTablet(context));
     return AnimatedBuilder(

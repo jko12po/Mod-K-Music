@@ -8,25 +8,23 @@ import '../../config/app_config.dart';
 import '../../controllers/auth_controller.dart';
 import '../../controllers/download_controller.dart';
 import '../../controllers/player_controller.dart';
-import 'playback_settings_page.dart';
 import '../../controllers/theme_controller.dart';
 import '../../controllers/local_music_controller.dart';
 import '../../services/app_update_service.dart';
 import '../../services/cache_service.dart';
 import '../../services/music_api.dart';
-import '../../services/search_ui_settings.dart';
+import '../adaptive_layout.dart';
+import '../widgets/settings_tiles.dart';
 import '../widgets/audio_effects_sheet.dart';
 import '../widgets/audio_quality_sheet.dart';
 import '../widgets/toast.dart';
 import 'about_page.dart';
+import 'appearance_settings_page.dart';
 import 'log_viewer_page.dart';
 import 'audio_interruption_settings_page.dart';
 import 'desktop_lyrics_settings_page.dart';
-import 'personalization_settings_page.dart';
+import 'playback_settings_page.dart';
 import 'vip_info_page.dart';
-import 'playback_history_page.dart';
-import 'playback_stats_page.dart';
-import '../adaptive_layout.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({
@@ -47,174 +45,6 @@ class SettingsPage extends StatelessWidget {
   final LocalMusicController? localMusic;
   final CacheService? cache;
   final DownloadController? downloads;
-
-  String _fontScaleLabel(double scale) {
-    if (scale >= 1.2) return '特大';
-    if (scale >= 1.1) return '大';
-    return '标准';
-  }
-
-  Future<void> _selectCarModeScale(BuildContext context, ThemeController theme) async {
-    final scaleLabels = <double, String>{
-      0.85: '0.85x（紧凑 / 较低 DPI）',
-      1.0: '1.0x（标准）',
-      1.15: '1.15x（适度放大 / 默认推荐）',
-      1.3: '1.3x（大号 / 宽屏）',
-      1.5: '1.5x（特大 / 远视距）',
-    };
-
-    final selected = await showModalBottomSheet<double>(
-      context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '车机界面缩放',
-                  style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                for (final scale in ThemeController.carModeScaleOptions) ...[
-                  ListTile(
-                    title: Text(scaleLabels[scale] ?? '${scale}x'),
-                    trailing: theme.carModeScale == scale
-                        ? Icon(
-                            Icons.check_rounded,
-                            color: Theme.of(sheetContext).colorScheme.primary,
-                          )
-                        : null,
-                    onTap: () => Navigator.of(sheetContext).pop(scale),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
-    );
-
-    if (selected != null) {
-      await theme.setCarModeScale(selected);
-    }
-  }
-
-  Future<void> _selectFontScale(BuildContext context, ThemeController theme) async {
-    final selected = await showModalBottomSheet<double>(
-      context: context,
-      showDragHandle: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      builder: (sheetContext) {
-        final colorScheme = Theme.of(sheetContext).colorScheme;
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '字体大小',
-                  style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                for (final scale in ThemeController.fontScaleOptions) ...[
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      scale == theme.fontScale
-                          ? Icons.radio_button_checked_rounded
-                          : Icons.radio_button_off_rounded,
-                      color: scale == theme.fontScale
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
-                    ),
-                    title: Text(_fontScaleLabel(scale)),
-                    subtitle: Text(
-                      scale == 1.0
-                          ? '默认大小'
-                          : scale == 1.1
-                              ? '整体放大 10%'
-                              : '整体放大 20%',
-                    ),
-                    onTap: () => Navigator.of(sheetContext).pop(scale),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
-    );
-    if (selected != null) {
-      await theme.setFontScale(selected);
-    }
-  }
-
-  Future<void> _selectThemeMode(
-    BuildContext context,
-    ThemeController theme,
-  ) async {
-    final colorScheme = Theme.of(context).colorScheme;
-    final options = [
-      (ThemeMode.system, '跟随系统', '自动匹配系统深浅色设置'),
-      (ThemeMode.light, '浅色模式', '强制保持浅色外观'),
-      (ThemeMode.dark, '深色模式', '强制保持夜间深色外观'),
-    ];
-    final selected = await showModalBottomSheet<ThemeMode>(
-      context: context,
-      showDragHandle: true,
-      backgroundColor: colorScheme.surface,
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '外观模式',
-                  style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w900,
-                      ),
-                ),
-                const SizedBox(height: 8),
-                for (final item in options) ...[
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      item.$1 == theme.themeMode
-                          ? Icons.radio_button_checked_rounded
-                          : Icons.radio_button_off_rounded,
-                      color: item.$1 == theme.themeMode
-                          ? colorScheme.primary
-                          : colorScheme.onSurfaceVariant,
-                    ),
-                    title: Text(item.$2),
-                    subtitle: Text(item.$3),
-                    onTap: () => Navigator.of(sheetContext).pop(item.$1),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
-    );
-    if (selected != null) {
-      await theme.setThemeMode(selected);
-    }
-  }
 
   void _openVipInfo(BuildContext context) {
     Navigator.of(context).push(
@@ -244,260 +74,346 @@ class SettingsPage extends StatelessWidget {
               auth.vipClaim,
               player,
               ?localMusic,
+              ?downloads,
               theme,
             ]),
             builder: (context, _) {
               return AdaptiveContentPadding(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-              children: [
-                // Account section
-                _SectionHeader(title: '账号'),
-                const SizedBox(height: 8),
-                _SettingsCard(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
                   children: [
-                    _SettingsTile(
-                      icon: Icons.sync_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '同步个人信息',
-                      subtitle: '刷新头像、昵称和歌单数据',
-                      loading: auth.isLoading,
-                      onTap:
-                          auth.isLoading ? null : () => auth.refreshProfile(),
+                    // 账号
+                    const SettingsSectionHeader(title: '账号'),
+                    const SizedBox(height: 8),
+                    SettingsCard(
+                      children: [
+                        SettingsTile(
+                          icon: Icons.workspace_premium_rounded,
+                          iconColor: const Color(0xFFE8A33D),
+                          title: '我的 VIP',
+                          subtitle: auth.vipInfo?.hasActiveVip == true
+                              ? '${auth.vipInfo!.displayLabel}${auth.vipInfo!.primaryEndTime != null ? ' · ${auth.vipInfo!.primaryEndTime} 到期' : ''}'
+                              : 'VIP 状态与每日福利',
+                          onTap: () => _openVipInfo(context),
+                        ),
+                        const SettingsDivider(),
+                        SettingsTile(
+                          icon: Icons.logout_rounded,
+                          iconColor: colorScheme.error,
+                          title: '退出登录',
+                          titleColor: colorScheme.error,
+                          onTap: auth.isLoading
+                              ? null
+                              : () => _confirmLogout(context),
+                        ),
+                      ],
                     ),
-                    _SettingsDivider(),
-                    _SettingsTile(
-                      icon: Icons.workspace_premium_rounded,
-                      iconColor: const Color(0xFFE8A33D),
-                      title: '我的 VIP',
-                      subtitle: auth.vipInfo?.hasActiveVip == true
-                          ? '${auth.vipInfo!.displayLabel}${auth.vipInfo!.primaryEndTime != null ? ' · ${auth.vipInfo!.primaryEndTime} 到期' : ''}'
-                          : 'VIP 状态与每日福利',
-                      onTap: () => _openVipInfo(context),
-                    ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.card_giftcard_rounded,
-                      iconColor: const Color(0xFFE8A33D),
-                      title: '自动签到领取 VIP',
-                      subtitle: auth.vipClaim.lastMessage ?? '每日打开应用自动签到并升级概念版 VIP',
-                      value: auth.vipClaim.autoEnabled,
-                      onChanged: (enabled) => auth.vipClaim.setAutoEnabled(
-                        enabled,
-                        session: auth.session,
-                      ),
-                    ),
-                    _SettingsDivider(),
-                    _SettingsTile(
-                      icon: Icons.logout_rounded,
-                      iconColor: colorScheme.error,
-                      title: '退出登录',
-                      titleColor: colorScheme.error,
-                      onTap: auth.isLoading
-                          ? null
-                          : () => _confirmLogout(context),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                // Playback section
-                _SectionHeader(title: '播放'),
-              const SizedBox(height: 8),
-              _SettingsCard(
-                children: [
-                  _SettingsTile(
-                    icon: Icons.high_quality_rounded,
-                    iconColor: colorScheme.primary,
-                    title: '默认音质',
-                    subtitle: player.audioQuality.label,
-                    onTap: () => _selectDefaultAudioQuality(context),
-                  ),
-                  _SettingsDivider(),
-                  _SettingsTile(
-                    icon: Icons.graphic_eq_rounded,
-                    iconColor: colorScheme.primary,
-                    title: '音效',
-                    subtitle: '智能调音、均衡器',
-                    onTap: () => showAudioEffectsSheet(context: context, player: player),
-                  ),
-                  _SettingsDivider(),
-                  _SettingsTile(
-                    icon: Icons.more_horiz_rounded,
-                    iconColor: colorScheme.primary,
-                    title: '更多播放设置',
-                    subtitle: '启动行为、连接设备、歌词与显示',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => PlaybackSettingsPage(player: player),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 24),
-              _SectionHeader(title: '网络'),
-                const SizedBox(height: 8),
-                _SettingsCard(
-                  children: [
-                    _SettingsTile(
-                      icon: Icons.dns_rounded,
-                      iconColor: colorScheme.primary,
-                      title: 'API 服务器地址',
-                      subtitle: AppConfig.hasCustomBaseUrl
-                          ? AppConfig.customBaseUrl
-                          : '默认：${AppConfig.defaultApiBaseUrl}',
-                      onTap: () => _editApiBaseUrl(context),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                // Cache section
-                _SectionHeader(title: '缓存'),
-                const SizedBox(height: 8),
-                _SettingsCard(
-                  children: [
-                    _SettingsTile(
-                      icon: Icons.storage_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '缓存管理',
-                      subtitle: '查看和清理缓存',
-                      onTap: () => _showCacheManagement(context),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 24),
-                // Personalization section
-                _SectionHeader(title: '个性化'),
-                const SizedBox(height: 8),
-                _SettingsCard(
-                  children: [
-                    _SettingsTile(
-                      icon: Icons.palette_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '皮肤与背景',
-                      subtitle: '配色方案与自定义全局背景图',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => PersonalizationSettingsPage(
-                            themeController: theme,
+                    const SizedBox(height: 24),
+                    // 播放
+                    const SettingsSectionHeader(title: '播放'),
+                    const SizedBox(height: 8),
+                    SettingsCard(
+                      children: [
+                        SettingsTile(
+                          icon: Icons.high_quality_rounded,
+                          title: '音质',
+                          subtitle: player.audioQuality.label,
+                          onTap: () => _selectDefaultAudioQuality(context),
+                        ),
+                        const SettingsDivider(),
+                        SettingsTile(
+                          icon: Icons.power_settings_new_rounded,
+                          title: '启动时',
+                          subtitle: _startupBehaviorLabel(player),
+                          onTap: () => _selectStartupBehavior(context),
+                        ),
+                        const SettingsDivider(),
+                        SettingsSwitchTile(
+                          icon: Icons.bluetooth_audio_rounded,
+                          title: '连接新音频设备自动播放',
+                          subtitle: '连接蓝牙或耳机时自动恢复播放',
+                          value: player.autoPlayOnDeviceConnected,
+                          onChanged: player.setAutoPlayOnDeviceConnected,
+                        ),
+                        if (player.isBluetoothLyricsSupported) ...[
+                          const SettingsDivider(),
+                          SettingsSwitchTile(
+                            icon: Icons.directions_car_rounded,
+                            title: '车载蓝牙歌词',
+                            subtitle: '通过蓝牙媒体标题同步实时歌词，也支持车载歌词 App',
+                            value: player.bluetoothLyricsEnabled,
+                            onChanged: player.setBluetoothLyricsEnabled,
+                          ),
+                          if (player.bluetoothLyricsEnabled) ...[
+                            const SettingsDivider(),
+                            SettingsSwitchTile(
+                              icon: Icons.watch_rounded,
+                              title: '蓝牙标题显示歌词',
+                              subtitle: '普通车机、手环需开启；关闭后媒体标题显示歌名',
+                              value: player.bluetoothLyricsTitleSyncEnabled,
+                              onChanged:
+                                  player.setBluetoothLyricsTitleSyncEnabled,
+                            ),
+                          ],
+                        ],
+                        const SettingsDivider(),
+                        SettingsTile(
+                          icon: Icons.graphic_eq_rounded,
+                          title: '音效',
+                          subtitle: player.audioEffectsLabel,
+                          onTap: () => showAudioEffectsSheet(
+                            context: context,
+                            player: player,
                           ),
                         ),
-                      ),
+                        const SettingsDivider(),
+                        SettingsSwitchTile(
+                          icon: Icons.volume_up_rounded,
+                          title: '音量均衡',
+                          subtitle: '降低各首歌曲音量差异，自动控制音量',
+                          value: player.volumeNormalizationEnabled,
+                          onChanged: player.setVolumeNormalizationEnabled,
+                        ),
+                        const SettingsDivider(),
+                        SettingsSwitchTile(
+                          icon: Icons.stay_current_portrait_rounded,
+                          title: '播放页面保持屏幕常亮',
+                          subtitle: '开启后全屏播放页保持常亮，关闭后跟随系统自动休眠',
+                          value: player.keepScreenOnEnabled,
+                          onChanged: player.setKeepScreenOnEnabled,
+                        ),
+                        const SettingsDivider(),
+                        SettingsSwitchTile(
+                          icon: Icons.bar_chart_rounded,
+                          title: '增加听歌时长',
+                          subtitle: '每播放 30 分钟自动同步一次',
+                          value: player.addListeningTimeEnabled,
+                          onChanged: player.setAddListeningTimeEnabled,
+                        ),
+                        const SettingsDivider(),
+                        SettingsTile(
+                          icon: Icons.block_rounded,
+                          title: '与其他应用同时播放',
+                          subtitle: _audioInterruptionSummary(player),
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  AudioInterruptionSettingsPage(player: player),
+                            ),
+                          ),
+                        ),
+                        const SettingsDivider(),
+                        SettingsSwitchTile(
+                          icon: Icons.sports_esports_rounded,
+                          title: '播放页音乐游戏',
+                          subtitle: '在播放页右下角显示节奏小游戏入口（关闭后可防误触）',
+                          value: player.playerGameEnabled,
+                          onChanged: player.setPlayerGameEnabled,
+                        ),
+                        const SettingsDivider(),
+                        SettingsTile(
+                          icon: Icons.more_horiz_rounded,
+                          title: '更多播放设置',
+                          subtitle: '启动行为、连接设备、歌词与显示',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  PlaybackSettingsPage(player: player),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    _SettingsDivider(),
-                    _SettingsTile(
-                      icon: Icons.dark_mode_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '外观模式',
-                      subtitle: theme.themeModeLabel,
-                      onTap: () => _selectThemeMode(context, theme),
+                    const SizedBox(height: 24),
+                    // 歌词
+                    const SettingsSectionHeader(title: '歌词'),
+                    const SizedBox(height: 8),
+                    SettingsCard(
+                      children: [
+                        if (player.isDesktopLyricsSupported) ...[
+                          SettingsSwitchTile(
+                            icon: Icons.lyrics_rounded,
+                            title: '桌面歌词',
+                            subtitle: '在其他应用上方显示歌词悬浮窗',
+                            value: player.desktopLyricsEnabled,
+                            onChanged: (value) async {
+                              await player.setDesktopLyricsEnabled(value);
+                              if (!player.desktopLyricsEnabled && value) {
+                                Toast.error('需要悬浮窗权限才能使用桌面歌词');
+                              }
+                            },
+                          ),
+                          if (player.desktopLyricsEnabled) ...[
+                            const SettingsDivider(),
+                            SettingsTile(
+                              icon: Icons.tune_rounded,
+                              title: '歌词设置',
+                              subtitle: '透明度、颜色、锁定位置等',
+                              onTap: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      DesktopLyricsSettingsPage(player: player),
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SettingsDivider(),
+                        ],
+                        SettingsTile(
+                          icon: Icons.timer_outlined,
+                          title: '歌词延迟',
+                          subtitle: _lyricOffsetLabel(player.lyricOffsetMs),
+                          onTap: () => _selectLyricOffset(context, player),
+                        ),
+                      ],
                     ),
-                    _SettingsDivider(),
-                    _SettingsTile(
-                      icon: Icons.text_fields_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '字体大小',
-                      subtitle: _fontScaleLabel(theme.fontScale),
-                      onTap: () => _selectFontScale(context, theme),
+                    const SizedBox(height: 24),
+                    // 外观
+                    const SettingsSectionHeader(title: '外观'),
+                    const SizedBox(height: 8),
+                    SettingsCard(
+                      children: [
+                        SettingsTile(
+                          icon: Icons.palette_rounded,
+                          title: '主题、字体与特效',
+                          subtitle: '皮肤背景、外观模式、字体大小、横屏车机与视觉特效',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => AppearanceSettingsPage(
+                                theme: theme,
+                                player: player,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.screen_rotation_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '横屏模式',
-                      subtitle: '允许手机横屏时自动旋转（平板默认开启）',
-                      value: theme.landscapeEnabled,
-                      onChanged: (value) {
-                        theme.setLandscapeEnabled(value, AdaptiveLayout.isTablet(context));
-                      },
-                    ),
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.directions_car_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '车机模式',
-                      subtitle: '横屏时使用左侧播放面板布局并放大文字',
-                      value: theme.carModeEnabled,
-                      onChanged: (value) => theme.setCarModeEnabled(value),
-                    ),
-                    if (theme.carModeEnabled) ...[
-                      _SettingsDivider(),
-                      _SettingsTile(
-                        icon: Icons.aspect_ratio_rounded,
-                        iconColor: colorScheme.primary,
-                        title: '车机界面缩放',
-                        subtitle: '${theme.carModeScale}x',
-                        onTap: () => _selectCarModeScale(context, theme),
-                      ),
-                    ],
-                    _SettingsDivider(),
-                    _SettingsSwitchTile(
-                      icon: Icons.blur_linear_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '液态玻璃动效',
-                      subtitle: '全屏流体极光与悬浮磨砂质感（若翻动歌词或界面掉帧建议关闭）',
-                      value: theme.liquidGlassEnabled,
-                      onChanged: (value) => theme.setLiquidGlassEnabled(value),
-                    ),
-                    _SettingsDivider(),
-                    ValueListenableBuilder<bool>(
-                      valueListenable:
-                          SearchUiSettings.instance.showHotSearch,
-                      builder: (context, showHotSearch, _) {
-                        return _SettingsSwitchTile(
-                          icon: Icons.local_fire_department_rounded,
-                          iconColor: colorScheme.primary,
-                          title: '搜索页显示热搜',
-                          subtitle: '关闭后搜索页保持干净，仅显示搜索历史',
-                          value: showHotSearch,
-                          onChanged: (value) => SearchUiSettings.instance
-                              .setShowHotSearch(value),
-                        );
-                      },
+                    const SizedBox(height: 24),
+                    // 存储与高级
+                    const SettingsSectionHeader(title: '存储与高级'),
+                    const SizedBox(height: 8),
+                    SettingsCard(
+                      children: [
+                        SettingsTile(
+                          icon: Icons.storage_rounded,
+                          title: '缓存管理',
+                          subtitle: '缓存上限、下载目录、文件名格式与歌词文件',
+                          onTap: () => _showCacheManagement(context),
+                        ),
+                        const SettingsDivider(),
+                        SettingsTile(
+                          icon: Icons.dns_rounded,
+                          title: 'API 服务器地址',
+                          subtitle: AppConfig.hasCustomBaseUrl
+                              ? AppConfig.customBaseUrl
+                              : '默认：${AppConfig.defaultApiBaseUrl}',
+                          onTap: () => _editApiBaseUrl(context),
+                        ),
+                        const SettingsDivider(),
+                        SettingsTile(
+                          icon: Icons.receipt_long_rounded,
+                          title: '运行日志与诊断',
+                          subtitle: '查看实时日志、排查异常及导出日志文件',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const LogViewerPage(),
+                            ),
+                          ),
+                        ),
+                        const SettingsDivider(),
+                        SettingsTile(
+                          icon: Icons.info_outline_rounded,
+                          title: '关于',
+                          subtitle: AppUpdateService.isSupportedPlatform
+                              ? '版本、更新日志与检查更新'
+                              : '版本与更新日志',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => AboutPage(api: api),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-                const SizedBox(height: 24),
-                // App section
-                _SectionHeader(title: '应用'),
-                const SizedBox(height: 8),
-                _SettingsCard(
-                  children: [
-                    _SettingsTile(
-                      icon: Icons.receipt_long_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '运行日志与诊断',
-                      subtitle: '查看实时日志、排查异常及导出日志文件',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const LogViewerPage(),
-                        ),
-                      ),
-                    ),
-                    _SettingsDivider(),
-                    _SettingsTile(
-                      icon: Icons.info_outline_rounded,
-                      iconColor: colorScheme.primary,
-                      title: '关于',
-                      subtitle: AppUpdateService.isSupportedPlatform
-                          ? '版本、更新日志与检查更新'
-                          : '版本与更新日志',
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => AboutPage(api: api),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
-      ),
     );
+  }
+
+  String _startupBehaviorLabel(PlayerController player) {
+    if (player.resumeLastPlaylistOnStartupEnabled) return '恢复上次播放列表';
+    if (player.autoPlayOnStartupEnabled) return '播放推荐歌单';
+    return '不自动播放';
+  }
+
+  /// 启动行为三选一：不自动播放 / 恢复上次播放列表 / 播放推荐歌单。
+  Future<void> _selectStartupBehavior(BuildContext context) async {
+    final current = player.resumeLastPlaylistOnStartupEnabled
+        ? 1
+        : player.autoPlayOnStartupEnabled
+        ? 2
+        : 0;
+    final options = [
+      (0, '不自动播放', '打开应用后停留在首页，由你手动选择播放'),
+      (1, '恢复上次播放列表', '自动加载并播放上一次播放的列表'),
+      (2, '播放推荐歌单', '自动加载并播放推荐歌单'),
+    ];
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (sheetContext) {
+        final colorScheme = Theme.of(sheetContext).colorScheme;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '启动时',
+                  style: Theme.of(
+                    sheetContext,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
+                ),
+                const SizedBox(height: 8),
+                for (final item in options) ...[
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      item.$1 == current
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_off_rounded,
+                      color: item.$1 == current
+                          ? colorScheme.primary
+                          : colorScheme.onSurfaceVariant,
+                    ),
+                    title: Text(item.$2),
+                    subtitle: Text(item.$3),
+                    onTap: () => Navigator.of(sheetContext).pop(item.$1),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (selected == null) return;
+    if (selected == 0) {
+      await player.setAutoPlayOnStartupEnabled(false);
+      await player.setResumeLastPlaylistOnStartupEnabled(false);
+    } else if (selected == 1) {
+      await player.setResumeLastPlaylistOnStartupEnabled(true);
+    } else {
+      await player.setAutoPlayOnStartupEnabled(true);
+    }
   }
 
   String _audioInterruptionSummary(PlayerController player) {
@@ -518,6 +434,85 @@ class SettingsPage extends StatelessWidget {
     await player.setAudioQuality(quality);
   }
 
+  String _lyricOffsetLabel(int offsetMs) {
+    if (offsetMs == 0) return '不偏移';
+    final sign = offsetMs > 0 ? '延后' : '提前';
+    final seconds = (offsetMs.abs() / 1000).toStringAsFixed(1);
+    return '$sign ${seconds}s（${offsetMs > 0 ? '+' : ''}$offsetMs ms）';
+  }
+
+  /// 歌词延迟补偿：蓝牙/车机等链路有固定延迟时手动微调（issue #205）。
+  Future<void> _selectLyricOffset(
+    BuildContext context,
+    PlayerController player,
+  ) async {
+    var value = player.lyricOffsetMs;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '歌词延迟',
+                      style: Theme.of(sheetContext).textTheme.titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w900),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '歌词比声音慢时调大（延后），比声音快时调小（提前）。',
+                      style: Theme.of(sheetContext).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 12),
+                    Center(
+                      child: Text(
+                        _lyricOffsetLabel(value),
+                        style: Theme.of(sheetContext).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                    Slider(
+                      value: value.toDouble().clamp(-2000, 2000),
+                      min: -2000,
+                      max: 2000,
+                      divisions: 40,
+                      label: '${value}ms',
+                      onChanged: (v) => setSheetState(() => value = v.round()),
+                    ),
+                    Row(
+                      children: [
+                        TextButton(
+                          onPressed: () => setSheetState(() => value = 0),
+                          child: const Text('重置'),
+                        ),
+                        const Spacer(),
+                        FilledButton(
+                          onPressed: () {
+                            player.setLyricOffsetMs(value);
+                            Navigator.of(sheetContext).pop();
+                          },
+                          child: const Text('保存'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
   /// 打开缓存管理 BottomSheet。
   Future<void> _showCacheManagement(BuildContext context) async {
     final cache = this.cache;
@@ -529,10 +524,7 @@ class SettingsPage extends StatelessWidget {
       isScrollControlled: true,
       backgroundColor: Theme.of(context).colorScheme.surface,
       builder: (sheetContext) {
-        return _CacheManagementSheet(
-          cache: cache,
-          downloads: downloads,
-        );
+        return _CacheManagementSheet(cache: cache, downloads: downloads);
       },
     );
   }
@@ -586,7 +578,9 @@ class SettingsPage extends StatelessWidget {
                 onPressed: () => Navigator.of(dialogContext).pop(''),
                 child: Text(
                   '恢复默认',
-                  style: TextStyle(color: Theme.of(dialogContext).colorScheme.error),
+                  style: TextStyle(
+                    color: Theme.of(dialogContext).colorScheme.error,
+                  ),
                 ),
               ),
             FilledButton(
@@ -635,191 +629,6 @@ class SettingsPage extends StatelessWidget {
     await auth.logout();
     if (!context.mounted) return;
     Navigator.of(context).popUntil((route) => route.isFirst);
-  }
-}
-
-// --- Shared widgets ---
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Text(
-        title,
-        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-          color: Theme.of(context).colorScheme.primary,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.8,
-        ),
-      ),
-    );
-  }
-}
-
-class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return LiquidGlassCard(
-      borderRadius: AppRadius.lg,
-      padding: EdgeInsets.zero,
-      enableTouchFlex: false,
-      child: Column(children: children),
-    );
-  }
-}
-
-class _SettingsTile extends StatelessWidget {
-  const _SettingsTile({
-    required this.icon,
-    required this.title,
-    this.iconColor,
-    this.titleColor,
-    this.subtitle,
-    this.loading = false,
-    this.onTap,
-  });
-
-  final IconData icon;
-  final Color? iconColor;
-  final String title;
-  final Color? titleColor;
-  final String? subtitle;
-  final bool loading;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 32,
-              child: loading
-                  ? SizedBox.square(
-                      dimension: 20,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.2,
-                        color: colorScheme.primary,
-                      ),
-                    )
-                  : Icon(icon, size: 22, color: iconColor ?? colorScheme.primary),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: titleColor,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (subtitle != null) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle!,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (onTap != null)
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: colorScheme.outline,
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SettingsSwitchTile extends StatelessWidget {
-  const _SettingsSwitchTile({
-    required this.icon,
-    required this.title,
-    required this.value,
-    required this.onChanged,
-    this.iconColor,
-    this.subtitle,
-  });
-
-  final IconData icon;
-  final Color? iconColor;
-  final String title;
-  final String? subtitle;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 32,
-            child: Icon(icon, size: 22, color: iconColor ?? colorScheme.primary),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle!,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          Switch(value: value, onChanged: onChanged),
-        ],
-      ),
-    );
-  }
-}
-
-class _SettingsDivider extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return Divider(
-      height: 1,
-      indent: 62,
-      color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: .4),
-    );
   }
 }
 
@@ -962,6 +771,58 @@ class _CacheManagementSheetState extends State<_CacheManagementSheet> {
     }
   }
 
+  Future<void> _selectFileNameOrder(BuildContext context) async {
+    final downloads = widget.downloads;
+    if (downloads == null) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      builder: (sheetContext) {
+        final selected = downloads.downloadTitleFirst;
+        Widget option(bool titleFirst, String title, String sample) {
+          final checked = titleFirst == selected;
+          return ListTile(
+            leading: Icon(
+              checked
+                  ? Icons.radio_button_checked_rounded
+                  : Icons.radio_button_off_rounded,
+            ),
+            title: Text(title),
+            subtitle: Text(sample),
+            onTap: () async {
+              await downloads.setDownloadTitleFirst(titleFirst);
+              if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+              if (mounted) setState(() {});
+            },
+          );
+        }
+
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '下载文件名格式',
+                    style: Theme.of(sheetContext).textTheme.titleLarge
+                        ?.copyWith(fontWeight: FontWeight.w900),
+                  ),
+                ),
+              ),
+              option(false, '歌手 - 歌曲名', '周杰伦-晴天[高品]-KG_HASH.mp3'),
+              option(true, '歌曲名 - 歌手', '晴天-周杰伦[高品]-KG_HASH.mp3'),
+              const SizedBox(height: 12),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return SafeArea(
@@ -973,9 +834,9 @@ class _CacheManagementSheetState extends State<_CacheManagementSheet> {
           children: [
             Text(
               '缓存管理',
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w900,
-              ),
+              style: Theme.of(
+                context,
+              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
             ),
             const SizedBox(height: 16),
             _CacheItem(
@@ -1023,11 +884,63 @@ class _CacheManagementSheetState extends State<_CacheManagementSheet> {
                   if (mounted) setState(() {});
                 },
               ),
+            if (widget.downloads != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainer,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.drive_file_rename_outline_rounded,
+                      size: 22,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '下载文件名格式',
+                            style: Theme.of(context).textTheme.bodyLarge
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                          Text(
+                            widget.downloads!.downloadTitleFirst
+                                ? '歌曲名 - 歌手'
+                                : '歌手 - 歌曲名',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onSurfaceVariant,
+                                ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => _selectFileNameOrder(context),
+                      child: const Text('修改'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                color: Theme.of(
+                  context,
+                ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Column(
@@ -1035,11 +948,17 @@ class _CacheManagementSheetState extends State<_CacheManagementSheet> {
                 children: [
                   Row(
                     children: [
-                      Icon(Icons.folder_outlined, size: 20, color: Theme.of(context).colorScheme.primary),
+                      Icon(
+                        Icons.folder_outlined,
+                        size: 20,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
                       const SizedBox(width: 8),
                       Text(
                         '下载存储目录',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold),
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       const Spacer(),
                       if (_customDownloadDir != null)
@@ -1049,18 +968,26 @@ class _CacheManagementSheetState extends State<_CacheManagementSheet> {
                             await _loadSizes();
                             Toast.success('已恢复默认下载目录');
                           },
-                          child: const Text('恢复默认', style: TextStyle(fontSize: 12)),
+                          child: const Text(
+                            '恢复默认',
+                            style: TextStyle(fontSize: 12),
+                          ),
                         ),
                       TextButton(
                         onPressed: () async {
                           final selected = await FilePicker.getDirectoryPath();
                           if (selected != null && selected.isNotEmpty) {
-                            await widget.downloads?.setCustomDownloadDir(selected);
+                            await widget.downloads?.setCustomDownloadDir(
+                              selected,
+                            );
                             await _loadSizes();
                             Toast.success('已更改下载目录');
                           }
                         },
-                        child: const Text('更改目录', style: TextStyle(fontSize: 12)),
+                        child: const Text(
+                          '更改目录',
+                          style: TextStyle(fontSize: 12),
+                        ),
                       ),
                     ],
                   ),
@@ -1079,7 +1006,8 @@ class _CacheManagementSheetState extends State<_CacheManagementSheet> {
               icon: Icons.cached_rounded,
               title: '播放缓存',
               size: _formatSize(_playCacheSize),
-              onClear: widget.downloads != null &&
+              onClear:
+                  widget.downloads != null &&
                       _playCacheSize != null &&
                       _playCacheSize! > 0
                   ? () async {
@@ -1110,7 +1038,11 @@ class _CacheManagementSheetState extends State<_CacheManagementSheet> {
               ),
               child: Row(
                 children: [
-                  Icon(Icons.rule_rounded, size: 22, color: Theme.of(context).colorScheme.primary),
+                  Icon(
+                    Icons.rule_rounded,
+                    size: 22,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
@@ -1118,15 +1050,17 @@ class _CacheManagementSheetState extends State<_CacheManagementSheet> {
                       children: [
                         Text(
                           '播放缓存上限',
-                          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
+                          style: Theme.of(context).textTheme.bodyLarge
+                              ?.copyWith(fontWeight: FontWeight.w600),
                         ),
                         Text(
                           _formatLimit(widget.downloads?.playCacheLimit),
-                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
                         ),
                       ],
                     ),
@@ -1167,22 +1101,31 @@ class _CacheItem extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(AppRadius.md),
+        color: colorScheme.surface,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: colorScheme.outlineVariant),
       ),
       child: Row(
         children: [
-          Icon(icon, size: 22, color: colorScheme.primary),
-          const SizedBox(width: 14),
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: colorScheme.primary.withValues(alpha: .10),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            child: Icon(icon, size: 19, color: colorScheme.primary),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   title,
-                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 Text(
                   size,
@@ -1196,10 +1139,7 @@ class _CacheItem extends StatelessWidget {
           if (onClear != null)
             TextButton(
               onPressed: onClear,
-              child: Text(
-                '清理',
-                style: TextStyle(color: colorScheme.error),
-              ),
+              child: Text('清理', style: TextStyle(color: colorScheme.error)),
             ),
         ],
       ),

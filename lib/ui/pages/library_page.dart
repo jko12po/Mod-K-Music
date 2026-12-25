@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
-import '../widgets/liquid_glass_ui.dart';
+
 import '../design_tokens.dart';
+import '../widgets/app_section.dart';
 
 import '../../controllers/auth_controller.dart';
 import '../../controllers/download_controller.dart';
@@ -14,6 +15,7 @@ import '../widgets/import_playlist_sheet.dart';
 import 'cloud_drive_page.dart';
 import 'downloaded_songs_page.dart';
 import 'playback_history_page.dart';
+import 'playback_stats_page.dart';
 import 'playlist_detail_page.dart';
 import 'settings_page.dart';
 import 'vip_info_page.dart';
@@ -60,6 +62,40 @@ class _LibraryPageState extends State<LibraryPage> {
   bool _multiSelectMode = false;
   final Set<int> _selectedIndices = {};
   String _selectedSection = 'created'; // 'created' | 'collected' | 'albums'
+
+  // 「最近」卡片探出的封面：取播放历史第一首歌。
+  String? _recentCoverUrl;
+  String? _lastPlayerHash;
+
+  @override
+  void initState() {
+    super.initState();
+    _lastPlayerHash = widget.player.currentSong?.hash;
+    widget.player.addListener(_onPlayerChanged);
+    _loadRecentCover();
+  }
+
+  @override
+  void dispose() {
+    widget.player.removeListener(_onPlayerChanged);
+    super.dispose();
+  }
+
+  void _onPlayerChanged() {
+    final hash = widget.player.currentSong?.hash;
+    if (hash == _lastPlayerHash) return;
+    _lastPlayerHash = hash;
+    _loadRecentCover();
+  }
+
+  Future<void> _loadRecentCover() async {
+    try {
+      final history = await widget.player.getPlaybackHistory(limit: 1);
+      final url = history.isEmpty ? null : history.first.coverUrl;
+      if (!mounted || url == _recentCoverUrl) return;
+      setState(() => _recentCoverUrl = url);
+    } catch (_) {}
+  }
 
   void _openPlaylist(PlaylistSummary playlist) {
     Navigator.of(context).push(
@@ -161,9 +197,9 @@ class _LibraryPageState extends State<LibraryPage> {
               children: [
                 Text(
                   '排序方式',
-                  style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w900,
-                      ),
+                  style: Theme.of(
+                    sheetContext,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
                 ),
                 const SizedBox(height: 12),
                 Material(
@@ -183,8 +219,9 @@ class _LibraryPageState extends State<LibraryPage> {
                           Divider(
                             height: 1,
                             indent: 16,
-                            color: colorScheme.outlineVariant
-                                .withValues(alpha: .3),
+                            color: colorScheme.outlineVariant.withValues(
+                              alpha: .3,
+                            ),
                           ),
                       ],
                     ],
@@ -278,11 +315,10 @@ class _LibraryPageState extends State<LibraryPage> {
         SafeArea(
           bottom: false,
           child: AnimatedBuilder(
-            animation: Listenable.merge([
-              widget.auth,
-              widget.downloads,
-              widget.localMusic,
-            ]),
+            // downloads / localMusic 仅在快捷卡片内使用（那里各自有局部
+            // AnimatedBuilder），不再整页监听：批量下载或扫描本地音乐时
+            // 避免整个歌单列表跟着频繁重建。
+            animation: widget.auth,
             builder: (context, _) {
               final created = widget.auth.createdPlaylists;
               final collected = widget.auth.collectedPlaylists;
@@ -297,30 +333,45 @@ class _LibraryPageState extends State<LibraryPage> {
                   SliverToBoxAdapter(
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(18, 14, 12, 0),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '我的',
-                              style: Theme.of(context).textTheme.headlineSmall
-                                  ?.copyWith(
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 22,
-                                  ),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: '创建歌单',
-                            onPressed: _showCreatePlaylistDialog,
-                            icon: const Icon(Icons.add_rounded),
-                          ),
-                          if (!(_isLandscape(context) && widget.theme.carModeEnabled))
+                      child: AppPageTitle(
+                        title: '我的',
+                        subtitle: '收藏与歌单',
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                             IconButton(
-                              tooltip: '设置',
-                              onPressed: _openSettings,
-                              icon: const Icon(Icons.settings_rounded),
+                              tooltip: '创建歌单',
+                              onPressed: _showCreatePlaylistDialog,
+                              icon: const Icon(Icons.add_rounded),
                             ),
-                        ],
+                            IconButton(
+                              tooltip: '导入 QQ / 网易云歌单',
+                              onPressed: () => showImportPlaylistSheet(
+                                context: context,
+                                api: widget.api,
+                                auth: widget.auth,
+                              ),
+                              icon: const Icon(Icons.playlist_add_rounded),
+                            ),
+                            IconButton(
+                              tooltip: '播放统计',
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      PlaybackStatsPage(player: widget.player),
+                                ),
+                              ),
+                              icon: const Icon(Icons.bar_chart_rounded),
+                            ),
+                            if (!(_isLandscape(context) &&
+                                widget.theme.carModeEnabled))
+                              IconButton(
+                                tooltip: '设置',
+                                onPressed: _openSettings,
+                                icon: const Icon(Icons.settings_rounded),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -333,10 +384,8 @@ class _LibraryPageState extends State<LibraryPage> {
                         auth: widget.auth,
                         onOpenVip: () => Navigator.of(context).push(
                           MaterialPageRoute(
-                            builder: (_) => VipInfoPage(
-                              api: widget.api,
-                              auth: widget.auth,
-                            ),
+                            builder: (_) =>
+                                VipInfoPage(api: widget.api, auth: widget.auth),
                           ),
                         ),
                       ),
@@ -351,18 +400,22 @@ class _LibraryPageState extends State<LibraryPage> {
                         auth: widget.auth,
                         downloads: widget.downloads,
                         localMusic: widget.localMusic,
+                        recentCoverUrl: _recentCoverUrl,
                         onOpenLiked: widget.auth.likedPlaylist == null
                             ? null
                             : () => _openPlaylist(widget.auth.likedPlaylist!),
-                        onOpenRecent: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => PlaybackHistoryPage(
-                              api: widget.api,
-                              auth: widget.auth,
-                              player: widget.player,
+                        onOpenRecent: () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => PlaybackHistoryPage(
+                                api: widget.api,
+                                auth: widget.auth,
+                                player: widget.player,
+                              ),
                             ),
-                          ),
-                        ),
+                          );
+                          _loadRecentCover();
+                        },
                         onOpenLocal: () => Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => LocalSongsPage(
@@ -386,19 +439,7 @@ class _LibraryPageState extends State<LibraryPage> {
                     ),
                   ),
 
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
-                      child: OutlinedButton.icon(
-                        onPressed: () => showImportPlaylistSheet(
-                          context: context, api: widget.api, auth: widget.auth,
-                        ),
-                        icon: const Icon(Icons.playlist_add_rounded),
-                        label: const Text('导入 QQ / 网易云歌单'),
-                      ),
-                    ),
-                  ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 20)),
+                  const SliverToBoxAdapter(child: SizedBox(height: 16)),
 
                   // 4. 折叠分组 1：我创建的歌单
                   SliverToBoxAdapter(
@@ -408,8 +449,9 @@ class _LibraryPageState extends State<LibraryPage> {
                         title: '我创建的歌单',
                         count: created.length,
                         isExpanded: _expandedCreated,
-                        onToggle: () =>
-                            setState(() => _expandedCreated = !_expandedCreated),
+                        onToggle: () => setState(
+                          () => _expandedCreated = !_expandedCreated,
+                        ),
                         trailingActions: [
                           IconButton(
                             icon: const Icon(Icons.add_rounded, size: 20),
@@ -432,7 +474,8 @@ class _LibraryPageState extends State<LibraryPage> {
                                   _MultiSelectBar(
                                     selectedCount: _selectedIndices.length,
                                     onCancel: _exitMultiSelect,
-                                    onDelete: () => _deleteSelected(sortedCreated),
+                                    onDelete: () =>
+                                        _deleteSelected(sortedCreated),
                                   ),
                                   _PlaylistGroup(
                                     playlists: sortedCreated,
@@ -444,13 +487,13 @@ class _LibraryPageState extends State<LibraryPage> {
                                 ],
                               )
                             : (sortedCreated.isEmpty
-                                ? const _EmptyGroup()
-                                : _PlaylistGroup(
-                                    playlists: sortedCreated,
-                                    onOpen: _openPlaylist,
-                                    onLongPress: (i) =>
-                                        _enterMultiSelect('created', i),
-                                  )),
+                                  ? const _EmptyGroup()
+                                  : _PlaylistGroup(
+                                      playlists: sortedCreated,
+                                      onOpen: _openPlaylist,
+                                      onLongPress: (i) =>
+                                          _enterMultiSelect('created', i),
+                                    )),
                       ),
                     ),
                   ),
@@ -466,7 +509,8 @@ class _LibraryPageState extends State<LibraryPage> {
                         count: collected.length,
                         isExpanded: _expandedCollected,
                         onToggle: () => setState(
-                            () => _expandedCollected = !_expandedCollected),
+                          () => _expandedCollected = !_expandedCollected,
+                        ),
                         child: sortedCollected.isEmpty
                             ? const _EmptyGroup()
                             : _PlaylistGroup(
@@ -488,7 +532,8 @@ class _LibraryPageState extends State<LibraryPage> {
                           count: albums.length,
                           isExpanded: _expandedAlbums,
                           onToggle: () => setState(
-                              () => _expandedAlbums = !_expandedAlbums),
+                            () => _expandedAlbums = !_expandedAlbums,
+                          ),
                           child: sortedAlbums.isEmpty
                               ? const _EmptyGroup()
                               : _PlaylistGroup(
@@ -527,7 +572,9 @@ class _LibraryPageState extends State<LibraryPage> {
                   ),
 
                   // 底部安全留白，避免内容被悬浮黑胶底栏遮挡
-                  const SliverToBoxAdapter(child: SizedBox(height: 120)),
+                  const SliverToBoxAdapter(
+                    child: SizedBox(height: AppLayout.mobileChromeHeight + 14),
+                  ),
                 ],
               );
             },
@@ -567,7 +614,9 @@ class _UserProfileHeader extends StatelessWidget {
                     shape: BoxShape.circle,
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withValues(alpha: isDark ? .35 : .08),
+                        color: Colors.black.withValues(
+                          alpha: isDark ? .35 : .08,
+                        ),
                         blurRadius: 10,
                         offset: const Offset(0, 3),
                       ),
@@ -575,7 +624,8 @@ class _UserProfileHeader extends StatelessWidget {
                   ),
                 ),
                 ClipOval(
-                  child: profile?.avatarUrl == null || profile!.avatarUrl!.isEmpty
+                  child:
+                      profile?.avatarUrl == null || profile!.avatarUrl!.isEmpty
                       ? Center(
                           child: Icon(
                             Icons.person_rounded,
@@ -588,6 +638,8 @@ class _UserProfileHeader extends StatelessWidget {
                           width: 54,
                           height: 54,
                           fit: BoxFit.cover,
+                          cacheWidth: 108,
+                          cacheHeight: 108,
                           errorBuilder: (_, _, _) => Center(
                             child: Icon(
                               Icons.person_rounded,
@@ -623,95 +675,71 @@ class _UserProfileHeader extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w900,
+                    fontWeight: FontWeight.w800,
                     fontSize: 20,
-                    letterSpacing: -0.3,
                   ),
                 ),
-                const SizedBox(height: 5),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 7.5,
-                          height: 7.5,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: auth.isLoggedIn
-                                ? const Color(0xFF4CAF50)
-                                : colorScheme.onSurfaceVariant.withValues(alpha: .45),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          auth.isLoggedIn ? '已登录' : '未登录',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 12.5,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (auth.isLoggedIn)
-                      GestureDetector(
-                        onTap: onOpenVip,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2.5,
-                          ),
-                          decoration: BoxDecoration(
-                            gradient: auth.vipInfo?.hasActiveVip == true
-                                ? const LinearGradient(
-                                    colors: [
-                                      Color(0xFFF7D774),
-                                      Color(0xFFE8A33D),
-                                    ],
-                                  )
-                                : null,
-                            color: auth.vipInfo?.hasActiveVip == true
-                                ? null
-                                : colorScheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.workspace_premium_rounded,
-                                size: 13,
-                                color: auth.vipInfo?.hasActiveVip == true
-                                    ? const Color(0xFF4A2B00)
-                                    : colorScheme.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                auth.vipInfo?.hasActiveVip == true
-                                    ? '${auth.vipInfo!.displayLabel}${auth.vipInfo!.primaryEndTime != null ? ' · ${auth.vipInfo!.primaryEndTime!.split(' ').first}到期' : ''}'
-                                    : '每日VIP福利',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: auth.vipInfo?.hasActiveVip == true
-                                      ? const Color(0xFF4A2B00)
-                                      : colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                const SizedBox(height: 6),
+                if (auth.isLoggedIn)
+                  GestureDetector(
+                    onTap: onOpenVip,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
                       ),
-                  ],
-                ),
+                      decoration: BoxDecoration(
+                        gradient: auth.vipInfo?.hasActiveVip == true
+                            ? const LinearGradient(
+                                colors: [Color(0xFFF7D774), Color(0xFFE8A33D)],
+                              )
+                            : null,
+                        color: auth.vipInfo?.hasActiveVip == true
+                            ? null
+                            : colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.workspace_premium_rounded,
+                            size: 13,
+                            color: auth.vipInfo?.hasActiveVip == true
+                                ? const Color(0xFF4A2B00)
+                                : colorScheme.onSurfaceVariant,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            auth.vipInfo?.hasActiveVip == true
+                                ? '${auth.vipInfo!.displayLabel}${auth.vipInfo!.primaryEndTime != null ? ' · ${auth.vipInfo!.primaryEndTime!.split(' ').first}到期' : ''}'
+                                : '每日VIP福利',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: auth.vipInfo?.hasActiveVip == true
+                                  ? const Color(0xFF4A2B00)
+                                  : colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
+          if (auth.isLoggedIn)
+            IconButton(
+              tooltip: '同步个人信息',
+              onPressed: auth.isLoading ? null : () => auth.refreshProfile(),
+              icon: auth.isLoading
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.sync_rounded),
+            ),
         ],
       ),
     );
@@ -725,6 +753,7 @@ class _LibraryQuickGrid extends StatelessWidget {
     required this.auth,
     required this.downloads,
     required this.localMusic,
+    required this.recentCoverUrl,
     required this.onOpenLiked,
     required this.onOpenRecent,
     required this.onOpenLocal,
@@ -734,6 +763,7 @@ class _LibraryQuickGrid extends StatelessWidget {
   final AuthController auth;
   final DownloadController downloads;
   final LocalMusicController localMusic;
+  final String? recentCoverUrl;
   final VoidCallback? onOpenLiked;
   final VoidCallback onOpenRecent;
   final VoidCallback onOpenLocal;
@@ -750,7 +780,8 @@ class _LibraryQuickGrid extends StatelessWidget {
                 icon: Icons.favorite_rounded,
                 title: '收藏',
                 subtitle: '${auth.likedCount} 首',
-                gradientColors: const [Color(0xFFFF85A1), Color(0xFFFF3366)],
+                coverUrl: auth.likedPlaylist?.coverUrl,
+                accent: const Color(0xFFFF3B5C),
                 onTap: onOpenLiked,
               ),
             ),
@@ -760,7 +791,9 @@ class _LibraryQuickGrid extends StatelessWidget {
                 icon: Icons.access_time_filled_rounded,
                 title: '最近',
                 subtitle: '播放历史',
-                gradientColors: const [Color(0xFF70B9FE), Color(0xFF2C7BF6)],
+                subtitleIcon: Icons.history_rounded,
+                coverUrl: recentCoverUrl,
+                accent: const Color(0xFF2C7BF6),
                 onTap: onOpenRecent,
               ),
             ),
@@ -776,7 +809,10 @@ class _LibraryQuickGrid extends StatelessWidget {
                   icon: Icons.computer_rounded,
                   title: '本地',
                   subtitle: '${localMusic.songs.length} 首',
-                  gradientColors: const [Color(0xFF67E3C8), Color(0xFF00BFA5)],
+                  coverUrl: localMusic.songs.isEmpty
+                      ? null
+                      : localMusic.songs.first.coverUrl,
+                  accent: const Color(0xFF00B8A9),
                   onTap: onOpenLocal,
                 ),
               ),
@@ -789,7 +825,10 @@ class _LibraryQuickGrid extends StatelessWidget {
                   icon: Icons.download_done_rounded,
                   title: '已下载',
                   subtitle: '${downloads.downloadedSongs.length} 首',
-                  gradientColors: const [Color(0xFF81D4FA), Color(0xFF0288D1)],
+                  coverUrl: downloads.downloadedSongs.isEmpty
+                      ? null
+                      : downloads.downloadedSongs.first.coverUrl,
+                  accent: const Color(0xFF2E86FF),
                   onTap: onOpenDownloads,
                 ),
               ),
@@ -806,15 +845,19 @@ class _QuickHubTile extends StatefulWidget {
     required this.icon,
     required this.title,
     required this.subtitle,
-    required this.gradientColors,
+    required this.accent,
     required this.onTap,
+    this.coverUrl,
+    this.subtitleIcon = Icons.play_arrow_rounded,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
-  final List<Color> gradientColors;
+  final Color accent;
+  final String? coverUrl;
   final VoidCallback? onTap;
+  final IconData subtitleIcon;
 
   @override
   State<_QuickHubTile> createState() => _QuickHubTileState();
@@ -828,64 +871,113 @@ class _QuickHubTileState extends State<_QuickHubTile> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-
-    final primaryColor = widget.gradientColors.last;
-    final cardBgColor = isDark
-        ? Colors.white.withValues(alpha: .06)
-        : Colors.white.withValues(alpha: .85);
-    final cardBorderColor = isDark
-        ? Colors.white.withValues(alpha: .12)
-        : Colors.white.withValues(alpha: .92);
+    final accent = widget.accent;
+    final tileBase = isDark
+        ? colorScheme.surfaceContainerHighest
+        : Colors.white;
+    final coverUrl = widget.coverUrl;
+    final hasCover = coverUrl != null && coverUrl.isNotEmpty;
 
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTapDown: (_) => setState(() => _isPressed = true),
       onTapUp: (_) => setState(() => _isPressed = false),
       onTapCancel: () => setState(() => _isPressed = false),
       onTap: widget.onTap,
       child: AnimatedScale(
-        scale: _isPressed ? 0.95 : 1.0,
+        scale: _isPressed ? 0.96 : 1.0,
         duration: const Duration(milliseconds: 140),
-        curve: Curves.easeOutCubic,
+        curve: AppMotion.ease,
         child: Container(
-          height: 68,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          height: 78,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: cardBgColor,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: cardBorderColor, width: 1.1),
-            boxShadow: [
-              BoxShadow(
-                color: isDark
-                    ? Colors.black.withValues(alpha: .20)
-                    : const Color(0x0C000000),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
+            color: colorScheme.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: colorScheme.outlineVariant.withValues(
+                alpha: isDark ? .30 : .55,
               ),
-            ],
+            ),
+            boxShadow: AppShadow.card,
           ),
           child: Row(
             children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: widget.gradientColors,
-                  ),
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: [
-                    BoxShadow(
-                      color: primaryColor.withValues(alpha: isDark ? .40 : .30),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
+              SizedBox(
+                width: 68,
+                height: 56,
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  clipBehavior: Clip.none,
+                  children: [
+                    // 右侧探出的倾斜小卡：优先展示该分类第一首歌的封面，
+                    // 缺封面时退回主色卡片，保留半露的层次感。
+                    Positioned(
+                      left: hasCover ? 30 : 42,
+                      top: 9,
+                      child: Transform.rotate(
+                        angle: 0.16,
+                        child: hasCover
+                            ? Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(8),
+                                  boxShadow: const [
+                                    BoxShadow(
+                                      color: Color(0x1F000000),
+                                      blurRadius: 6,
+                                      offset: Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                                child: Artwork(
+                                  url: coverUrl,
+                                  size: 38,
+                                  borderRadius: 8,
+                                ),
+                              )
+                            : Container(
+                                width: 26,
+                                height: 36,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(8),
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      accent.withValues(
+                                        alpha: isDark ? .55 : .45,
+                                      ),
+                                      accent.withValues(
+                                        alpha: isDark ? .22 : .18,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ),
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color.lerp(tileBase, accent, isDark ? .36 : .18)!,
+                            Color.lerp(tileBase, accent, isDark ? .22 : .09)!,
+                          ],
+                        ),
+                      ),
+                      child: Icon(widget.icon, color: accent, size: 25),
                     ),
                   ],
                 ),
-                child: Icon(widget.icon, color: Colors.white, size: 22),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 6),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -893,24 +985,37 @@ class _QuickHubTileState extends State<_QuickHubTile> {
                   children: [
                     Text(
                       widget.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w900,
-                        fontSize: 15,
-                        letterSpacing: -0.2,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 16,
+                        color: colorScheme.onSurface,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      widget.subtitle,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Icon(
+                          widget.subtitleIcon,
+                          size: 13,
+                          color: colorScheme.onSurfaceVariant.withValues(
+                            alpha: .75,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Flexible(
+                          child: Text(
+                            widget.subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontSize: 12,
+                              color: colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1019,69 +1124,54 @@ class _CloudDriveSectionItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
 
-    return LiquidGlassCard(
-      borderRadius: AppRadius.lg,
+    return AppPanel(
       padding: EdgeInsets.zero,
-      enableTouchFlex: false,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF68B0FB), Color(0xFF3378FF)],
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(AppRadius.md),
+              ),
+              child: Icon(
+                Icons.cloud_rounded,
+                color: colorScheme.onPrimaryContainer,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '云盘音乐',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
-                  borderRadius: BorderRadius.circular(12),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF3378FF).withValues(alpha: isDark ? .40 : .30),
-                      blurRadius: 8,
-                      offset: const Offset(0, 3),
+                  const SizedBox(height: 2),
+                  Text(
+                    '随时随地，同步云端音乐资产',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
                     ),
-                  ],
-                ),
-                child: const Icon(Icons.cloud_rounded, color: Colors.white, size: 22),
+                  ),
+                ],
               ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '云盘音乐',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '随时随地，同步云端音乐资产',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.chevron_right_rounded,
-                size: 20,
-                color: colorScheme.outline,
-              ),
-            ],
-          ),
+            ),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 20,
+              color: colorScheme.outline,
+            ),
+          ],
         ),
       ),
     );
@@ -1114,17 +1204,13 @@ class _SortOptionTile extends StatelessWidget {
               child: Text(
                 label,
                 style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      color: selected ? colorScheme.primary : null,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    ),
+                  color: selected ? colorScheme.primary : null,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                ),
               ),
             ),
             if (selected)
-              Icon(
-                Icons.check_rounded,
-                size: 20,
-                color: colorScheme.primary,
-              ),
+              Icon(Icons.check_rounded, size: 20, color: colorScheme.primary),
           ],
         ),
       ),
@@ -1160,18 +1246,16 @@ class _MultiSelectBar extends StatelessWidget {
           Expanded(
             child: Text(
               '已选中 $selectedCount 项',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
             ),
           ),
           FilledButton.tonalIcon(
             onPressed: selectedCount > 0 ? onDelete : null,
             icon: const Icon(Icons.delete_outline_rounded, size: 18),
             label: const Text('删除'),
-            style: FilledButton.styleFrom(
-              foregroundColor: colorScheme.error,
-            ),
+            style: FilledButton.styleFrom(foregroundColor: colorScheme.error),
           ),
         ],
       ),
@@ -1250,8 +1334,7 @@ class _PlaylistGroup extends StatelessWidget {
         ),
         itemCount: playlists.length,
         itemBuilder: (context, i) {
-          return LiquidGlassCard(
-            borderRadius: AppRadius.lg,
+          return AppPanel(
             padding: EdgeInsets.zero,
             child: _PlaylistRow(
               playlist: playlists[i],
@@ -1267,10 +1350,8 @@ class _PlaylistGroup extends StatelessWidget {
       );
     }
 
-    return LiquidGlassCard(
-      borderRadius: AppRadius.lg,
+    return AppPanel(
       padding: EdgeInsets.zero,
-      enableTouchFlex: false,
       child: Column(
         children: [
           for (var i = 0; i < playlists.length; i++) ...[
@@ -1355,8 +1436,8 @@ class _PlaylistRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -1366,8 +1447,8 @@ class _PlaylistRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                        ),
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
@@ -1431,9 +1512,9 @@ class _CreatePlaylistSheetState extends State<_CreatePlaylistSheet> {
         children: [
           Text(
             '创建歌单',
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w900,
-                ),
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w900),
           ),
           const SizedBox(height: 16),
           TextField(
@@ -1457,10 +1538,7 @@ class _CreatePlaylistSheetState extends State<_CreatePlaylistSheet> {
                 child: const Text('取消'),
               ),
               const SizedBox(width: 8),
-              FilledButton(
-                onPressed: () => _submit(),
-                child: const Text('创建'),
-              ),
+              FilledButton(onPressed: () => _submit(), child: const Text('创建')),
             ],
           ),
         ],

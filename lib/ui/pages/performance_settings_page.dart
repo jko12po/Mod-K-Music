@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../services/performance_settings.dart';
-import '../design_tokens.dart';
-import '../widgets/toast.dart';
 
 /// 性能与特效：独立二级页面，主设置页只留入口。
 class PerformanceSettingsPage extends StatefulWidget {

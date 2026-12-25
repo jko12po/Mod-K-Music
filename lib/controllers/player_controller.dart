@@ -16,6 +16,7 @@ import '../services/audio_effects_service.dart';
 import '../services/cache_service.dart';
 import '../services/cover_service.dart';
 import '../services/desktop_lyrics_service.dart';
+import '../services/file_cache_store.dart';
 import '../services/music_api.dart';
 import '../services/local_lyrics_service.dart';
 import '../services/music_audio_handler.dart';
@@ -202,6 +203,9 @@ class PlayerController extends ChangeNotifier {
   static const _keepScreenOnSettingKey = 'settings.keep_screen_on';
   static const _lyricBlurSettingKey = 'settings.lyric_blur_enabled';
   static const _playerGameEnabledSettingKey = 'settings.player_game_enabled';
+  static const _lyricOffsetSettingKey = 'settings.lyric_offset_ms';
+  static const _miniPlayerFavoriteSettingKey =
+      'settings.mini_player_favorite_enabled';
   static const _queueKey = 'playback.queue';
   static const _currentSongKey = 'playback.current_song';
   static const _currentPositionKey = 'playback.current_position';
@@ -261,10 +265,14 @@ class PlayerController extends ChangeNotifier {
   /// 本地音乐控制器（由 main.dart 在创建后注入，用于读取内嵌歌词等）。
   LocalMusicController? localMusic;
 
+  /// 覆盖音源切换上限，仅供测试注入短超时；生产环境保持 null。
+  final Duration? sourceChangeCeilingOverride;
+
   PlayerController(
     this._api,
     this._audioHandler, {
     Future<AudioSession> Function()? audioSessionProvider,
+    this.sourceChangeCeilingOverride,
   }) : _audioSessionProvider =
            audioSessionProvider ?? (() => AudioSession.instance) {
     // 设置恢复完成（含跨重启断连标记）前，闸门不做任何裁决：
@@ -420,6 +428,10 @@ class PlayerController extends ChangeNotifier {
   /// 上一次写入本地听歌统计的累计时长（用于增量落盘）。
   Duration _lastStatsFlush = Duration.zero;
   bool _isReportingListenTime = false;
+
+  /// 听歌等级上报的本地账本（单调递增基线，秒）及其所属会话标识。
+  int _gradeLedgerSeconds = 0;
+  String? _gradeLedgerSession;
   int _seekSerial = 0;
   bool _isSeeking = false;
   bool _isScrubbing = false;
@@ -479,16 +491,28 @@ class PlayerController extends ChangeNotifier {
   bool _isChangingSource = false;
   bool addListeningTimeEnabled = true;
   bool keepScreenOnEnabled = false;
-  bool lyricBlurEnabled = false;
+  bool lyricBlurEnabled = true;
   bool playerGameEnabled = true;
+
+  /// 歌词延迟补偿（毫秒）：正值表示歌词延后显示，负值表示提前显示。
+  ///
+  /// 蓝牙/车机等链路存在固定延迟时，用户可手动补偿（issue #205）。
+  int lyricOffsetMs = 0;
+
+  /// 歌词延迟补偿的最大绝对值。
+  static const int maxLyricOffsetMs = 3000;
+
+  /// 底部悬浮播放器是否显示收藏角标（issue #206：误触率高，可关闭）。
+  bool showMiniPlayerFavorite = true;
+
   AudioQuality audioQuality = AudioQuality.standard;
 
   bool get isPersonalFmActive => _isPersonalFmActive;
 
   bool get isLoadingPersonalFm => _isLoadingPersonalFm;
 
-  /// 是否开启音质智能切换（播放失败时自动降级重试）。
-  bool smartQualityEnabled = false;
+  /// 是否开启音质智能切换（播放失败时自动降级重试，已强制开启）。
+  bool smartQualityEnabled = true;
   bool autoPlayOnStartupEnabled = false;
   bool resumeLastPlaylistOnStartupEnabled = false;
   double playbackSpeed = 1.0;
@@ -503,7 +527,7 @@ class PlayerController extends ChangeNotifier {
   // 默认关闭「后台打断」：打游戏/刷视频时音乐继续播放，不因其他 App 出声而暂停。
   bool audioInterruptionEnabled = false;
 
-  /// 允许与其他 App 同时播放（申请可混音的音频焦点）。
+  /// 允许与其他 App 同时播放（申请可淡音量的音频焦点）。
   /// 与 [audioInterruptionEnabled] 是两件事，见 [_audioSessionConfiguration]。
   bool allowPlayWithOthers = false;
   bool autoResumeAfterInterruption = true;
@@ -634,15 +658,39 @@ class PlayerController extends ChangeNotifier {
     if (lyrics.isEmpty) {
       return -1;
     }
+    final position = lyricPosition;
     var index = 0;
     for (var i = 0; i < lyrics.length; i++) {
-      if (smoothPosition >= lyrics[i].time) {
+      if (position >= lyrics[i].time) {
         index = i;
       } else {
         break;
       }
     }
     return index;
+  }
+
+  /// 应用歌词延迟补偿后的播放位置，供歌词高亮/滚动/逐字进度统一使用。
+  Duration get lyricPosition =>
+      smoothPosition - Duration(milliseconds: lyricOffsetMs);
+
+  /// 设置歌词延迟补偿（毫秒，范围 ±[maxLyricOffsetMs]）。
+  Future<void> setLyricOffsetMs(int offsetMs) async {
+    final clamped = offsetMs.clamp(-maxLyricOffsetMs, maxLyricOffsetMs);
+    if (lyricOffsetMs == clamped) return;
+    lyricOffsetMs = clamped;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_lyricOffsetSettingKey, clamped);
+    notifyListeners();
+  }
+
+  /// 设置底部悬浮播放器是否显示收藏角标。
+  Future<void> setShowMiniPlayerFavorite(bool enabled) async {
+    if (showMiniPlayerFavorite == enabled) return;
+    showMiniPlayerFavorite = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_miniPlayerFavoriteSettingKey, enabled);
+    notifyListeners();
   }
 
   String get playbackModeLabel {
@@ -837,12 +885,12 @@ class PlayerController extends ChangeNotifier {
           if (requestSerial != _playRequestSerial) return;
           if (playUrl.url.isEmpty) {
             throw Exception(
-              song.isCloudDrive
-                  ? '云盘歌曲暂时没有可播放地址'
-                  : song.source == SongSource.netease
-                  ? '网易云歌曲暂时没有可播放地址'
-                  : '这首歌暂时没有可播放地址',
-            );
+                        song.isCloudDrive
+                            ? '云盘歌曲暂时没有可播放地址'
+                            : song.source == SongSource.netease
+                            ? '网易云歌曲暂时没有可播放地址'
+                            : '这首歌暂时没有可播放地址',
+                      );
           }
           url = playUrl.url;
           networkUrl = playUrl.url;
@@ -860,7 +908,7 @@ class PlayerController extends ChangeNotifier {
         debugPrint(
           '[KA Music][playback] request=$requestSerial source-load begin',
         );
-        await _audioHandler.loadSong(
+        await _loadSongIntoHandler(
           song: song,
           url: url,
           queueSongs: this.queue,
@@ -899,9 +947,9 @@ class PlayerController extends ChangeNotifier {
         // 稳定播放 15 秒后再后台缓存（避免快速切歌重复消耗大量流量）
         if (networkUrl != null) {
           _schedulePlayCache(song, audioQuality, networkUrl);
-        }
-        // 起播成功后立刻后台预取下一首的播放地址，让下次切歌命中缓存。
+        }        // 起播成功后立刻后台预取下一首的播放地址，让下次切歌命中缓存。
         _prefetchNextSongUrl();
+
       });
     } catch (error) {
       if (requestSerial != _playRequestSerial) return;
@@ -934,15 +982,117 @@ class PlayerController extends ChangeNotifier {
     _maybeHandleNativeCompletion();
   }
 
+  /// 单轮音源切换的硬上限。
+  ///
+  /// [MusicAudioHandler.loadSong] 自己已有超时（网络音源 30s、本地 10s，
+  /// 超时后重置并重试一次），这里是第二道闸：串行链上还有暂停/静音/起播
+  /// 确认等其它 await，任何一处意外挂起都会让整条链停摆。上限必须明显大于
+  /// 「加载超时 + 重置 + 重试」的最坏耗时，否则会抢在下层超时之前误判。
+  /// 这个 bug 的表现就是「一直加载、重启才好」，因此不能只靠下层自律。
+  static const Duration defaultSourceChangeCeiling = Duration(seconds: 90);
+
+  /// 实际生效的上限，测试可注入更短的值。
+  late final Duration _sourceChangeCeiling =
+      sourceChangeCeilingOverride ?? defaultSourceChangeCeiling;
+
   Future<void> _serializeSourceChange(Future<void> Function() operation) async {
     final previous = _sourceChangeTail;
     final turnCompleted = Completer<void>();
     _sourceChangeTail = turnCompleted.future;
+    // 本轮开始执行时的代数：重置完成后若代数已变，说明已有新一轮切歌开始，
+    // 不得再动播放器状态（否则会把新一轮的成功状态清掉）。
+    //
+    // 必须在 await previous **之后**自增：排在后面的轮次已经创建了 future，
+    // 但还没拿到执行权。若在进入时就自增，排队中的下一轮会让本轮的重置
+    // 永远判定为过期，重置就彻底不会发生了。
+    int? generationAtStart;
     try {
       await previous;
-      await operation();
+      generationAtStart = ++_sourceChangeGeneration;
+      await operation().timeout(_sourceChangeCeiling);
+    } on TimeoutException catch (_) {
+      // 链条必须放行：否则后续每一次切歌都只会排在这一轮后面，永远轮不到。
+      debugPrint(
+        '[KA Music][playback] source change exceeded '
+        '${_sourceChangeCeiling.inSeconds}s ceiling, releasing queue',
+      );
+      // 必须等重置完成再放行队列：unawaited 的话下一轮切歌会与这里的重置
+      // 交错，旧重置随后完成时还会把 _sourceSong 清空，覆盖新一轮的成功状态。
+      await _resetWedgedAudioPlatform(expectedGeneration: generationAtStart);
+      rethrow;
     } finally {
       turnCompleted.complete();
+    }
+  }
+
+  /// 音源切换的代数：每进入一轮串行操作自增。
+  ///
+  /// 用于判断「超时后的重置」是否还应该生效 —— 如果期间已经开始了新一轮
+  /// 切歌，旧重置必须放弃，否则会覆盖新请求的状态。
+  int _sourceChangeGeneration = 0;
+
+  bool _isResettingPlatform = false;
+
+  /// 重建卡死的原生播放器。
+  ///
+  /// 只在音源切换超时后调用：此时原生播放器多半停在 WinRT 的 `Opening` 状态，
+  /// 不重建的话后续请求会继续卡在同一个死状态上。
+  ///
+  /// [expectedGeneration] 是发起重置时的代数。恢复动作本身有超时上限，
+  /// 期间若新一轮切歌已经开始（代数已变），本次重置直接放弃，不触碰播放器。
+  Future<void> _resetWedgedAudioPlatform({int? expectedGeneration}) async {
+    if (_isResettingPlatform) return;
+    _isResettingPlatform = true;
+    try {
+      // 判定「本次重置是否已过期」：代数变了说明期间已开启新一轮切歌。
+      bool isStale() =>
+          expectedGeneration != null &&
+          _sourceChangeGeneration != expectedGeneration;
+
+      if (isStale()) {
+        debugPrint(
+          '[KA Music][playback] skip stale reset '
+          '(generation $expectedGeneration -> $_sourceChangeGeneration)',
+        );
+        return;
+      }
+      // handler 侧在 stop() 完成后还会再判一次：重置期间新一轮可能已经
+      // 加载成功，此时不得清空 _sourceSong。
+      final reset = await _audioHandler.resetAudioPlatform(isStale: isStale);
+      debugPrint('[KA Music][playback] native player reset ok=$reset');
+    } finally {
+      _isResettingPlatform = false;
+    }
+  }
+
+  /// 加载音源；遇到原生播放器卡死时重建播放器并重试一次。
+  ///
+  /// 用户看到的应当是「重新加载了一下就好了」，而不是「必须重启软件」。
+  Future<void> _loadSongIntoHandler({
+    required Song song,
+    required String url,
+    required List<Song> queueSongs,
+    required int queueIndex,
+  }) async {
+    try {
+      await _audioHandler.loadSong(
+        song: song,
+        url: url,
+        queueSongs: queueSongs,
+        queueIndex: queueIndex,
+      );
+    } on SourceSwapTimeoutException {
+      debugPrint(
+        '[KA Music][playback] source swap timed out for ${song.hash.isEmpty ? song.id : song.hash}, '
+        'rebuilding native player and retrying',
+      );
+      if (!await _audioHandler.resetAudioPlatform()) rethrow;
+      await _audioHandler.loadSong(
+        song: song,
+        url: url,
+        queueSongs: queueSongs,
+        queueIndex: queueIndex,
+      );
     }
   }
 
@@ -989,13 +1139,7 @@ class PlayerController extends ChangeNotifier {
     _announceBluetoothLyrics();
   }
 
-  /// 下一首播放地址预取。
-  ///
-  /// 实测切歌耗时：本地缓存命中 81ms，未命中要 270~520ms —— 差额全在
-  /// 「解析播放地址」这一次网络往返（170~285ms）+ 音源加载（230ms）。
-  /// 用户点下一首时这段是干等的，体感就是「切歌要等一下」。
-  ///
-  /// 这里在当前歌开始播放后，后台悄悄把下一首的地址取回来缓存住，
+  /// 启动固定为“红心 Radio + 根据口味”的私人 FM 会话。
   /// 真正切歌时直接命中，把网络往返从关键路径上拿掉。
   final Map<String, PlayUrl> _prefetchedUrls = {};
   String? _prefetchingHash;
@@ -1030,7 +1174,6 @@ class PlayerController extends ChangeNotifier {
     }());
   }
 
-  /// 启动固定为“红心 Radio + 根据口味”的私人 FM 会话。
   Future<bool> startPersonalFm({List<Song>? initialSongs}) async {
     if (_isLoadingPersonalFm) {
       return false;
@@ -1542,10 +1685,6 @@ class PlayerController extends ChangeNotifier {
     await applyEqualizerPreset(equalizerPresets.first);
   }
 
-  /// 歌词缓存版本号。
-  ///
-  /// 旧版本把「没有翻译的裸歌词」写进了缓存，TTL 30 天。修好翻译检索后，
-  /// 老缓存仍会命中，用户看到的还是没中文的版本 —— 表现为「改了也没变化」。
   /// 每次歌词解析逻辑有实质变化就 +1，强制让旧缓存失效。
   static const _lyricsCacheVersion = 3;
 
@@ -1972,7 +2111,7 @@ class PlayerController extends ChangeNotifier {
       }
       await _serializeSourceChange(() async {
         if (requestSerial != _playRequestSerial) return;
-        await _audioHandler.loadSong(
+        await _loadSongIntoHandler(
           song: song,
           url: url,
           queueSongs: queue,
@@ -2352,11 +2491,9 @@ class PlayerController extends ChangeNotifier {
 
   /// 根据打断设置生成 AudioSessionConfiguration。
   ///
-  /// 「允许与其他 App 同时播放」和「阻止后台打断」是两件事，别混在一起：
-  /// - 阻止打断只表示「别的 App 出声时我不主动暂停」，但焦点仍是 gain（独占），
-  ///   系统层面照样会静音我们 —— 刷短视频时音乐还是会断。
-  /// - 同时播放必须申请 gainTransientMayDuck：告诉系统「我可以共存，
-  ///   需要时压低我音量即可」，两个 App 才能真的同时出声。
+  /// 阻止打断时使用 [AndroidAudioFocusGainType.gain] 并禁用 androidWillPauseWhenDucked，
+  /// 向系统声明不希望被其他 App 打断。同时配合 interruptionEventStream 中的
+  /// 主动恢复播放作为双保险。
   AudioSessionConfiguration get _audioSessionConfiguration {
     if (allowPlayWithOthers) {
       return const AudioSessionConfiguration(
@@ -2396,7 +2533,6 @@ class PlayerController extends ChangeNotifier {
     unawaited(_reconfigureAudioSession());
     notifyListeners();
   }
-
   Future<void> setAudioInterruptionEnabled(bool enabled) async {
     if (audioInterruptionEnabled == enabled) return;
     audioInterruptionEnabled = enabled;
@@ -2679,7 +2815,7 @@ class PlayerController extends ChangeNotifier {
     if (!_shouldShowDesktopLyrics || lyrics.isEmpty) return;
     final index = activeLyricIndex;
     final line = lyrics[index.clamp(0, lyrics.length - 1)];
-    final position = smoothPosition;
+    final position = lyricPosition;
     final lineDuration = line.duration ?? _estimatedLineDuration(index);
 
     if (line.words.isEmpty) {
@@ -2896,14 +3032,18 @@ class PlayerController extends ChangeNotifier {
         prefs.getBool(_listenTimeSettingKey) ?? addListeningTimeEnabled;
     keepScreenOnEnabled =
         prefs.getBool(_keepScreenOnSettingKey) ?? keepScreenOnEnabled;
-    lyricBlurEnabled = prefs.getBool(_lyricBlurSettingKey) ?? lyricBlurEnabled;
+    lyricBlurEnabled = prefs.getBool(_lyricBlurSettingKey) ?? true;
     playerGameEnabled =
         prefs.getBool(_playerGameEnabledSettingKey) ?? playerGameEnabled;
+    lyricOffsetMs = (prefs.getInt(_lyricOffsetSettingKey) ?? lyricOffsetMs)
+        .clamp(-maxLyricOffsetMs, maxLyricOffsetMs);
+    // 底部播放器收藏按钮固定展示（不再提供关闭开关）。
+    showMiniPlayerFavorite = true;
     audioQuality = AudioQuality.fromApiValue(
       prefs.getString(_audioQualitySettingKey),
     );
-    smartQualityEnabled =
-        prefs.getBool(_smartQualitySettingKey) ?? smartQualityEnabled;
+    // 音质自动降级是兜底逻辑，固定开启。
+    smartQualityEnabled = true;
     autoPlayOnStartupEnabled =
         prefs.getBool(_autoPlayOnStartupSettingKey) ?? autoPlayOnStartupEnabled;
     resumeLastPlaylistOnStartupEnabled =
@@ -3139,6 +3279,8 @@ class PlayerController extends ChangeNotifier {
     _listenTimeStartedAt = null;
     _pendingListenTime = Duration.zero;
     _lastStatsFlush = Duration.zero;
+    _gradeLedgerSeconds = 0;
+    _gradeLedgerSession = null;
     _listenTimeTimer?.cancel();
     _listenTimeTimer = null;
     SharedPreferences.getInstance()
@@ -3169,7 +3311,31 @@ class PlayerController extends ChangeNotifier {
       // 先把服务端上报前已累积的本地时长结清，避免上报成功后水位跳变
       // 让后续增量算成负数而丢失。
       await _flushListenStats();
-      await _api.addListeningTime();
+      // 上报模式需要同时传 d_sec（服务端基线累计秒数）与 diff_sec（新增秒数），
+      // 否则接口只会查询听歌等级而不会累加时长。先查询基线再上报。
+      final deltaSeconds = _listenTimeReportInterval.inSeconds;
+      final sessionKey = _api.clientSessionId;
+      if (_gradeLedgerSession != sessionKey) {
+        _gradeLedgerSeconds = 0;
+        _gradeLedgerSession = sessionKey;
+      }
+      final serverSeconds = await _api.listeningGradeSeconds();
+      if (serverSeconds == null) {
+        throw StateError('听歌等级基线无效');
+      }
+      final baseline = serverSeconds > _gradeLedgerSeconds
+          ? serverSeconds
+          : _gradeLedgerSeconds;
+      final accepted = await _api.reportListeningTime(
+        baselineSeconds: baseline,
+        deltaSeconds: deltaSeconds,
+      );
+      if (!accepted) {
+        throw StateError(
+          '听歌等级时长上报被服务端拒绝 (d_sec=$baseline, diff_sec=$deltaSeconds)',
+        );
+      }
+      _gradeLedgerSeconds = baseline + deltaSeconds;
       // 本地统计已由 _flushListenStats 独立累计，这里只清算上报水位。
       final stillPlaying = isPlaying && currentSong != null;
       final remainder = _trackedListeningTime() - _listenTimeReportInterval;
@@ -3500,8 +3666,73 @@ class PlayerController extends ChangeNotifier {
   /// SharedPreferences 的多次写入不是原子的，一旦进程在中间被杀，
   /// 重启后就会出现「当前歌曲存在但队列丢了」的残缺状态，表现为
   /// 无法在歌单内切歌（下一首永远是它自己），必须重新进歌单点播。
+  /// 队列快照的落盘载体。
+  ///
+  /// 曾经存在 SharedPreferences 里，但 Windows 版 `shared_preferences`
+  /// 每次写入都会全量 `json.encode` + `writeAsStringSync` 重写整个首选项文件。
+  /// 队列动辄 1664 首（约 600~800 KB），叠加歌词等缓存后首选项文件达到 2.9 MB，
+  /// 于是每次切歌保存快照会同步阻塞 UI 约 140 ms（实测：队列序列化 40 ms +
+  /// 全量编码 85 ms + 同步写盘 22 ms），表现为切歌瞬间卡顿。
+  ///
+  /// 改为独立文件异步写入：只写这一个快照，不再触碰其它数据。
+  ///
+  /// **必须使用独立命名空间**：`CacheService` 的 `clearAllCache()` 会清空
+  /// 数据缓存目录；如果播放状态与它共用，用户在设置页点「清除缓存」就会把
+  /// 队列快照和播放进度一起删掉。
+  late final FileCacheStore _stateStore = FileCacheStore(
+    namespace: 'playback_state',
+  );
+
+  /// 队列快照在 [FileCacheStore] 中的键。
+  static const String _stateStoreKey = 'playback.state_snapshot';
+
+  /// 播放进度在 [FileCacheStore] 中的键。
+  static const String _positionStoreKey = 'playback.current_position';
+
+  /// 历史上存放在 SharedPreferences 里的播放状态 key。
+  ///
+  /// 新实现迁到文件后必须把它们删掉：首选项文件里留着 600~800 KB 的队列副本，
+  /// 其它任意一次 `setString` 仍会继续全量重写这份大文件，本 PR 的性能目标
+  /// 就无法兑现。
+  static const List<String> _legacyPlaybackPrefKeys = <String>[
+    _stateKey,
+    _queueKey,
+    _currentSongKey,
+    _currentPositionKey,
+  ];
+
+  /// 迁移完成后删除 SharedPreferences 里的旧播放状态。
+  ///
+  /// 只在新文件**已成功写入或读取**之后调用：删除失败或删除过早都会丢状态。
+  /// 已确认迁移完成的标记放在首选项里，避免每次保存都重复尝试。
+  static const String _legacyCleanupDoneKey = 'playback.legacy_cleanup_done';
+
+  Future<void> _cleanupLegacyPlaybackPrefs(SharedPreferences prefs) async {
+    if (prefs.getBool(_legacyCleanupDoneKey) == true) return;
+    var allRemoved = true;
+    for (final key in _legacyPlaybackPrefKeys) {
+      if (!prefs.containsKey(key)) continue;
+      try {
+        await prefs.remove(key);
+      } catch (_) {
+        allRemoved = false;
+      }
+    }
+    // 有任意一条没删掉就不写完成标记：下次启动还会再试，避免几百 KB 的
+    // 旧快照永久留在首选项里。
+    if (!allRemoved) return;
+    try {
+      await prefs.setBool(_legacyCleanupDoneKey, true);
+    } catch (_) {}
+  }
+
+  /// 立即持久化播放队列、当前歌曲和播放模式。
+  ///
+  /// 队列、当前歌曲、播放模式必须作为**同一个 JSON 快照**写入：
+  /// 分多次写不是原子的，一旦进程在中间被杀，重启后就会出现
+  /// 「当前歌曲存在但队列丢了」的残缺状态，表现为无法在歌单内切歌
+  /// （下一首永远是它自己），必须重新进歌单点播。
   Future<void> _persistQueueState() async {
-    final prefs = await SharedPreferences.getInstance();
     final song = currentSong;
     final snapshot = jsonEncode({
       'mode': playbackMode.name,
@@ -3509,18 +3740,40 @@ class PlayerController extends ChangeNotifier {
       'queue': queue.map((s) => s.toCache()).toList(),
       if (_queueOrigin != null) 'origin': _queueOrigin!.toJson(),
     });
-    // 先写快照（单次原子写入），再更新进度。
-    await prefs.setString(_stateKey, snapshot);
+    // 单条原子写（文件侧先写临时文件再 rename），不阻塞其它首选项。
+    final wrote = await _stateStore.writeString(_stateStoreKey, snapshot);
+    if (!wrote) {
+      // 文件写失败时退回首选项，保证至少能恢复队列。
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_stateKey, snapshot);
+      } catch (error) {
+        debugPrint('[KA Music][playback] queue snapshot save failed: $error');
+      }
+      // 未能迁到文件：保留 legacy key，等下次成功写入再清理。
+      return;
+    }
+
     // 进度单独保存：高频更新时无需重写整个队列。
     // 恢复音源尚未加载时不能用播放器的 0 位置覆盖磁盘里待恢复的进度。
+    //
+    // 同样写文件而非 SharedPreferences：Windows 版每次 setString 都会全量
+    // 重编码并同步写盘（首选项文件 3 MB 时单次约 140 ms），而进度每 5 秒
+    // 就要写一次，放在首选项里等于周期性地卡 UI。
     final record = _buildPositionRecord();
     if (record != null) {
-      await prefs.setString(_currentPositionKey, record);
+      await _stateStore.writeString(_positionStoreKey, record);
     } else if (song == null && _audioHandler.loadedSong == null) {
       // 确实没有任何歌曲时才清除记录；有当前歌曲但音源未加载时保持原值，
       // 否则退到后台会把磁盘上待恢复的进度（如 120 秒）抹成 0。
-      await prefs.remove(_currentPositionKey);
+      await _stateStore.remove(_positionStoreKey);
     }
+
+    // 快照已落到文件，现在可以安全清理首选项里的旧副本。
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await _cleanupLegacyPlaybackPrefs(prefs);
+    } catch (_) {}
     // 旧版本的分散字段不再写入：歌单动辄上千首，写多份副本会显著拖慢
     // 主线程外的序列化，也更容易在写入中途被杀导致状态残缺。
   }
@@ -3540,9 +3793,21 @@ class PlayerController extends ChangeNotifier {
   void _saveCurrentPosition() {
     final payload = _buildPositionRecord();
     if (payload == null) return;
-    SharedPreferences.getInstance().then((prefs) async {
-      await prefs.setString(_currentPositionKey, payload);
-    });
+    // 写独立文件：进度每 5 秒写一次，若走 SharedPreferences 会周期性
+    // 触发整个首选项文件（数 MB）的全量重编码与同步写盘。
+    // 文件存储不可用时退回首选项，与 _readSavedPosition 的 prefs 回退配套，
+    // 避免进度静默丢失。
+    unawaited(() async {
+      final wrote = await _stateStore.writeString(
+        _positionStoreKey,
+        payload,
+      );
+      if (wrote) return;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_currentPositionKey, payload);
+      } catch (_) {}
+    }());
   }
 
   /// 生成要落盘的进度记录；null 表示保持磁盘原值不改写。
@@ -3558,8 +3823,16 @@ class PlayerController extends ChangeNotifier {
   }
 
   /// 读取磁盘上保存的播放进度，返回 null 表示没有可用进度。
-  Duration? _readSavedPosition(SharedPreferences prefs, String? songHash) {
-    return parseSavedPosition(prefs.get(_currentPositionKey), songHash);
+  ///
+  /// 新版存在独立文件里；旧版在首选项中，读不到时回退，保证升级后
+  /// 仍能恢复上次的播放位置。
+  Future<Duration?> _readSavedPosition(
+    SharedPreferences prefs,
+    String? songHash,
+  ) async {
+    final stored = await _stateStore.readString(_positionStoreKey);
+    final raw = stored ?? prefs.get(_currentPositionKey);
+    return parseSavedPosition(raw, songHash);
   }
 
   /// 停止定时保存播放进度。
@@ -3599,7 +3872,10 @@ class PlayerController extends ChangeNotifier {
     QueueOrigin? restoredOrigin;
 
     // 优先读快照：队列/当前歌曲/模式是同一次写入，不会出现残缺组合。
-    final snapshotJson = prefs.getString(_stateKey);
+    // 新版快照存在独立文件里；旧版在首选项中，读不到时回退，保证升级不丢队列。
+    final fromFile = await _stateStore.readString(_stateStoreKey);
+    String? snapshotJson = fromFile;
+    snapshotJson ??= prefs.getString(_stateKey);
     if (snapshotJson != null && snapshotJson.isNotEmpty) {
       try {
         final decoded = jsonDecode(snapshotJson);
@@ -3620,9 +3896,7 @@ class PlayerController extends ChangeNotifier {
     }
 
     // 兼容旧版本的分散字段（升级后首次启动）。
-    if (modeName == null) {
-      modeName = prefs.getString(_playbackModeKey);
-    }
+    modeName ??= prefs.getString(_playbackModeKey);
     if (restoredQueue.isEmpty) {
       final queueJson = prefs.getString(_queueKey);
       if (queueJson != null && queueJson.isNotEmpty) {
@@ -3679,7 +3953,7 @@ class PlayerController extends ChangeNotifier {
 
     // 恢复播放进度：只接受与当前歌曲 hash 匹配的记录。
     // 旧版本只存毫秒值（int），升级后仍兼容读取。
-    final savedPosition = _readSavedPosition(prefs, currentSong?.hash);
+    final savedPosition = await _readSavedPosition(prefs, currentSong?.hash);
     if (savedPosition != null && savedPosition > Duration.zero) {
       position = savedPosition;
       positionNotifier.value = position;
@@ -3692,6 +3966,14 @@ class PlayerController extends ChangeNotifier {
 
     _queueOrigin = restoredOrigin;
     notifyListeners();
+
+    // 新文件里已有快照：legacy 首选项副本不再需要，删掉以免它继续撑大首选项
+    // 文件（否则其它任意一次 setString 仍会全量重写这份大文件）。
+    // 仅在确认文件侧有数据时清理；从首选项恢复的首次启动不清理，
+    // 交给下一次 _persistQueueState 写入成功后处理，避免升级途中丢状态。
+    if (fromFile != null) {
+      await _cleanupLegacyPlaybackPrefs(prefs);
+    }
 
     // 队列残缺（只剩一首或为空）时按来源补全，保证能继续切歌。
     // 放在 notifyListeners 之后：界面先用已恢复内容渲染，补全后台完成。
@@ -3768,15 +4050,6 @@ class PlayerController extends ChangeNotifier {
   /// [autoPlay] 为 true 时（“恢复上次播放列表”开机模式）加载完成后立即播放；
   /// 是否真的允许出声由统一闸门决定：冷启动恢复的断连挂起会在扬声器上
   /// 推迟自动起播，路由已回到外部设备时则正常恢复。
-  /// 正在进行的恢复请求（用于去重）。
-  ///
-  /// 「恢复上次播放」在启动时会被两处同时触发：main.dart 的
-  /// [_restorePlaybackState] 和首页的 _checkAndAutoPlay（推荐歌单不可用
-  /// 时的降级）。两个调用都会 `++_playRequestSerial`，后发的那次会把先发
-  /// 的那次判成过期并直接 return——先发的请求已经 load 完音源却再也不能
-  /// 起播，表现就是「点继续听，一直闪、进度不动，切下一首才好」。
-  ///
-  /// 这里让同一首歌的恢复请求合并：重复调用直接复用进行中的 Future。
   String? _restoringSongHash;
   Future<void>? _restoreFuture;
 
@@ -3862,7 +4135,7 @@ class PlayerController extends ChangeNotifier {
       // 不得再覆盖用户新选择的音源或播放状态。
       await _serializeSourceChange(() async {
         if (requestSerial != _playRequestSerial) return;
-        await _audioHandler.loadSong(
+        await _loadSongIntoHandler(
           song: song,
           url: url,
           queueSongs: queue,

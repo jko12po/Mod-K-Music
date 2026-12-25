@@ -76,3 +76,16 @@ powershell -ExecutionPolicy Bypass -File tool\merge_upstream.ps1 -TargetRef v3.5
   `search_ui_settings.dart`、`artist_albums_page.dart`、`artist_album_card.dart` 及 7 个测试；
   修改播放/音频处理、网易云解析与下载、歌手页、搜索页、设置页、Windows 图标等。
   `player_controller.dart` 以 master 为基重新贴回上述 5 项本地特性；测试 294 项全部通过；APK 26.6MB 已安装到手机。
+
+- **2026-12-25**：上游基线 `42132ff` → `v4.0.0`（`a4ab76be4edc5c7424e282fbb10a1e6c41af8e86`）。
+  合并 v4.0.0 全部更新（105 个上游改动文件 + 新增页面/服务），并重贴本地特性：
+  `player_page.dart` 以 v4.0.0 为底（BakedCoverImage 背景、新播放器布局与样式、队列页保留）并重贴本地歌词副行分类、
+  Slanted/Sonnet/Vertical 歌词视图、性能特效开关（blur/glow）、kugou 收藏、一起听入口、静态单行歌词；
+  `playlist_detail_page.dart` 保留本地卡片模式/分享/定位/平滑加载；`home_page.dart` 保留首屏预取与收藏；
+  `app_shell.dart` 保留本地玻璃 Dock；`player_controller.dart` 保留本地 5 项特性；
+  恢复上游 `player_queue_view.dart`、`playlist_export.dart`、`scroll_to_list_row.dart`；补齐 `MusicApi.playlistSongsForExport`。
+  续作复审补齐：恢复上游 v4.0 收藏状态加固（`AuthController` 以 v4.0.0 为底 + 保留本地 `createPlaylistWithSongs`）、
+  `Song.matchesPlaybackTrack` 与歌单定位/首屏加载去重/失败重试逻辑；车机面板恢复上游 `PlayerQueueView`；
+  `PlaybackSettingsPage` 去掉 v4.0 已合并/强制的旧开关并改用「启动时」三选一；歌词模糊/辉光图层加行级边界。
+  恢复上游 `favorite_feedback_test.dart`、`playlist_export_test.dart`、`player_queue_locate_test.dart` 三个测试文件。
+  `dart analyze lib test` 0 issues，`flutter test --no-pub` 360 项全部通过。
