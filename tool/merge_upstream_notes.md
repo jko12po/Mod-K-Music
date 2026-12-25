@@ -89,3 +89,7 @@ powershell -ExecutionPolicy Bypass -File tool\merge_upstream.ps1 -TargetRef v3.5
   `PlaybackSettingsPage` 去掉 v4.0 已合并/强制的旧开关并改用「启动时」三选一；歌词模糊/辉光图层加行级边界。
   恢复上游 `favorite_feedback_test.dart`、`playlist_export_test.dart`、`player_queue_locate_test.dart` 三个测试文件。
   `dart analyze lib test` 0 issues，`flutter test --no-pub` 360 项全部通过。
+
+> 注意：上游仓库启用了 Git LFS，从 codeload 下载的 zip 中部分 `.png` 是 128 字节的 LFS 指针文本，不能直接进 Android `res`。
+> v4.0.0 新增的 4 个 `android/app/src/main/res/drawable/audio_service_*.png` 已通过
+> `https://media.githubusercontent.com/media/umr-xiaomai/kgka_Music_hl/v4.0.0/<path>` 下载真实 PNG 并按指针 sha256 校验后提交。
