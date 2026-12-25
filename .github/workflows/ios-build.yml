@@ -11,6 +11,8 @@ on:
       - main
     tags:
       - 'v*'
+  release:
+    types: [published]
   workflow_dispatch:
 
 # 创建 Release 需要写权限；删除旧的 workflow run 需要 actions 写权限
@@ -142,6 +144,15 @@ jobs:
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # 方式三：通过 GitHub API / UI 发布 Release 时，把 IPA 挂到该 Release。
+      - name: Attach IPA to published release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${{ github.event.release.tag_name }}" kgka_music.ipa --clobber
+          echo "✅ IPA 已挂到 Release ${{ github.event.release.tag_name }}"
 
       # 自动清理：只保留最近 10 个 workflow run（含本次），删除更早的历史构建。
       # 每次构建完成后运行，避免手动清理。Release 附带的 IPA 不受影响。
