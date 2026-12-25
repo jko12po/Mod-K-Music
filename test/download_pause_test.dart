@@ -1,13 +1,20 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kgka_music_hl/controllers/auth_controller.dart';
+import 'package:kgka_music_hl/controllers/player_controller.dart';
+import 'package:kgka_music_hl/controllers/theme_controller.dart';
 import 'package:kgka_music_hl/controllers/download_controller.dart';
 import 'package:kgka_music_hl/core/api_client.dart';
 import 'package:kgka_music_hl/models/music_models.dart';
+import 'package:kgka_music_hl/services/cache_service.dart';
 import 'package:kgka_music_hl/services/download_service.dart';
 import 'package:kgka_music_hl/services/download_metadata_writer.dart';
+import 'package:kgka_music_hl/services/music_audio_handler.dart';
 import 'package:kgka_music_hl/services/music_api.dart';
+import 'package:kgka_music_hl/ui/pages/downloaded_songs_page.dart';
 import 'package:kgka_music_hl/ui/widgets/download_confirm.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -158,5 +165,74 @@ void main() {
     await tester.tap(find.text('下载'));
     await tester.pumpAndSettle();
     expect(result, isTrue);
+  });
+
+  testWidgets('已下载页可暂停与继续下载', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    const channels = [
+      'com.ryanheise.just_audio.methods',
+      'com.ryanheise.audio_service.client.methods',
+      'com.ryanheise.audio_service.handler.methods',
+      'kgka_music_hl/audio_effects',
+      'kgka_music_hl/super_lyric',
+      'kgka_music_hl/bluetooth_lyrics',
+      'kgka_music_hl/desktop_lyrics',
+    ];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    for (final name in channels) {
+      messenger.setMockMethodCallHandler(MethodChannel(name), (call) async {
+        if (name == 'com.ryanheise.just_audio.methods') {
+          return call.method == 'init' ? {'id': 'dl-test'} : {};
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(MethodChannel(name), null),
+      );
+    }
+    final theme = ThemeController();
+    final client = ApiClient();
+    final api = _PauseApi();
+    final auth = AuthController(api, CacheService());
+    final player = PlayerController(api, MusicAudioHandler());
+    final service = _PausableDownloadService();
+    final controller = DownloadController(service, api);
+    addTearDown(() {
+      player.dispose();
+      auth.dispose();
+      client.close();
+      theme.dispose();
+    });
+    await player.settingsRestored;
+    const song = Song(id: 'ui1', hash: 'ui-hash', title: '暂停按钮测试', artist: '歌手');
+    unawaited(controller.download(song, AudioQuality.standard));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: DownloadedSongsPage(
+          api: api,
+          auth: auth,
+          player: player,
+          downloads: controller,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 150));
+
+    expect(find.text('下载中'), findsOneWidget);
+    expect(find.byTooltip('暂停下载'), findsOneWidget);
+    await tester.tap(find.byTooltip('暂停下载'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(controller.entryFor(song)?.status, DownloadStatus.paused);
+    expect(find.text('已暂停'), findsOneWidget);
+    expect(find.byTooltip('继续下载'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('继续下载'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(controller.entryFor(song)?.status, DownloadStatus.downloading);
   });
 }
