@@ -18,6 +18,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/now_playing_badge.dart';
 import '../widgets/song_action_sheets.dart';
+import '../widgets/download_confirm.dart';
 import '../widgets/toast.dart';
 import '../widgets/marquee_text.dart';
 import '../widgets/scroll_to_top_button.dart';
@@ -1640,8 +1641,19 @@ class _SearchResults extends StatelessWidget {
                                         )
                                         ? '已下载'
                                         : '下载',
-                                    onTap: () => player.downloadController!
-                                        .download(song, player.audioQuality),
+                                    onTap: () async {
+                                      final confirmed =
+                                          await confirmDownloadSongs(
+                                            context,
+                                            songs: [song],
+                                            title: '下载歌曲',
+                                          );
+                                      if (!confirmed) return;
+                                      await player.downloadController!.download(
+                                        song,
+                                        player.audioQuality,
+                                      );
+                                    },
                                   ),
                               ],
                             );

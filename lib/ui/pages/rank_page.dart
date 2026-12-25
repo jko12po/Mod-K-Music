@@ -11,6 +11,7 @@ import '../widgets/mini_player.dart';
 import '../widgets/now_playing_badge.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/song_action_sheets.dart';
+import '../widgets/download_confirm.dart';
 import '../widgets/song_artwork.dart';
 import '../widgets/status_bar_overlay.dart';
 
@@ -758,10 +759,18 @@ class _RankSongRow extends StatelessWidget {
                                   player.downloadController!.isDownloaded(song)
                                   ? '已下载'
                                   : '下载',
-                              onTap: () => player.downloadController!.download(
-                                song,
-                                player.audioQuality,
-                              ),
+                              onTap: () async {
+                                final confirmed = await confirmDownloadSongs(
+                                  context,
+                                  songs: [song],
+                                  title: '下载歌曲',
+                                );
+                                if (!confirmed) return;
+                                await player.downloadController!.download(
+                                  song,
+                                  player.audioQuality,
+                                );
+                              },
                             ),
                         ],
                       );

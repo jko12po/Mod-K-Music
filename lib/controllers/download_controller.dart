@@ -741,6 +741,28 @@ class DownloadController extends ChangeNotifier {
     await download(song, entry!.quality);
   }
 
+  /// 暂停当前所有正在下载的任务。
+  Future<void> pauseAllDownloads() async {
+    final active = _downloads.values
+        .where((e) => e.status == DownloadStatus.downloading)
+        .map((e) => e.song)
+        .toList();
+    for (final song in active) {
+      await pauseDownload(song);
+    }
+  }
+
+  /// 继续所有已暂停的下载任务。
+  Future<void> resumeAllDownloads() async {
+    final paused = _downloads.values
+        .where((e) => e.status == DownloadStatus.paused)
+        .map((e) => e.song)
+        .toList();
+    for (final song in paused) {
+      await resumeDownload(song);
+    }
+  }
+
   /// 取消下载。
   Future<void> cancelDownload(Song song) async {
     final downloadKey = _downloadKey(song);

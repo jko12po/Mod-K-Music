@@ -824,7 +824,18 @@ class _LibraryQuickGrid extends StatelessWidget {
                 builder: (context, _) => _QuickHubTile(
                   icon: Icons.download_done_rounded,
                   title: '已下载',
-                  subtitle: '${downloads.downloadedSongs.length} 首',
+                  subtitle: () {
+                    final downloaded = downloads.downloadedSongs.length;
+                    final active = downloads.downloadEntries
+                        .where((e) => e.status == DownloadStatus.downloading)
+                        .length;
+                    final paused = downloads.downloadEntries
+                        .where((e) => e.status == DownloadStatus.paused)
+                        .length;
+                    if (active > 0) return '$downloaded 首 · 下载中 $active 首';
+                    if (paused > 0) return '$downloaded 首 · 已暂停 $paused 首';
+                    return '$downloaded 首';
+                  }(),
                   coverUrl: downloads.downloadedSongs.isEmpty
                       ? null
                       : downloads.downloadedSongs.first.coverUrl,

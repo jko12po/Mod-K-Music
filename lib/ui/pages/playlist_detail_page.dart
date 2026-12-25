@@ -20,6 +20,7 @@ import '../../services/playlist_export.dart';
 import '../../services/share_service.dart';
 import '../widgets/artwork.dart';
 import '../widgets/cover_palette.dart';
+import '../widgets/download_confirm.dart';
 import '../widgets/expandable_intro.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/song_artwork.dart';
@@ -461,6 +462,12 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       Toast.info('请先选择歌曲');
       return;
     }
+    final confirmed = await confirmDownloadSongs(
+      context,
+      songs: selected,
+      title: '下载选中的歌曲',
+    );
+    if (!confirmed || !mounted) return;
 
     setState(() => _batchDownloading = true);
     try {
@@ -501,6 +508,12 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
       Toast.info('歌单暂无可下载歌曲');
       return;
     }
+    final confirmed = await confirmDownloadSongs(
+      context,
+      songs: songs,
+      title: '下载歌单全部歌曲',
+    );
+    if (!confirmed || !mounted) return;
     setState(() => _batchDownloading = true);
     try {
       final result = await downloads.enqueueBatch(
@@ -2742,8 +2755,16 @@ class _SongRow extends StatelessWidget {
                                     )
                                     ? '已下载'
                                     : '下载',
-                                onTap: () => player.downloadController!
-                                    .download(song, player.audioQuality),
+                                onTap: () async {
+                                  final confirmed = await confirmDownloadSongs(
+                                    context,
+                                    songs: [song],
+                                    title: '下载歌曲',
+                                  );
+                                  if (!confirmed) return;
+                                  await player.downloadController!
+                                      .download(song, player.audioQuality);
+                                },
                               ),
                           ],
                         );

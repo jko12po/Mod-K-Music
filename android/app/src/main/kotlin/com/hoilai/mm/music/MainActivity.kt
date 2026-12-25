@@ -184,7 +184,7 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getMaxRefreshRate" -> {
-                        val rate = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60.0
+                        val rate = activeDisplay()?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60.0
                         result.success(rate)
                     }
                     "setHighRefreshRate" -> {
@@ -1025,7 +1025,7 @@ class MainActivity : AudioServiceActivity() {
     /// 开启高刷时把窗口绑定到设备支持的最高刷新率显示模式（如 120Hz）。
     /// 关闭时恢复系统默认显示模式，不影响其它界面与功能。
     private fun applyHighRefreshRate(enabled: Boolean): Boolean {
-        val activeDisplay = display ?: return false
+        val activeDisplay = activeDisplay() ?: return false
         val attrs = window.attributes
         if (enabled) {
             val best = activeDisplay.supportedModes.maxByOrNull { it.refreshRate }
@@ -1038,6 +1038,15 @@ class MainActivity : AudioServiceActivity() {
         }
         window.attributes = attrs
         return true
+    }
+
+    @Suppress("DEPRECATION")
+    private fun activeDisplay(): android.view.Display? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            display
+        } else {
+            windowManager.defaultDisplay
+        }
     }
 
     private fun registerDownloadReceiver() {

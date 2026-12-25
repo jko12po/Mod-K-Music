@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kgka_music_hl/controllers/download_controller.dart';
 import 'package:kgka_music_hl/core/api_client.dart';
@@ -7,6 +8,7 @@ import 'package:kgka_music_hl/models/music_models.dart';
 import 'package:kgka_music_hl/services/download_service.dart';
 import 'package:kgka_music_hl/services/download_metadata_writer.dart';
 import 'package:kgka_music_hl/services/music_api.dart';
+import 'package:kgka_music_hl/ui/widgets/download_confirm.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 可控的下载服务：第一次传输挂起，取消时以错误结束（模拟 Dio 取消）。
@@ -116,5 +118,45 @@ void main() {
     await controller.cancelDownload(song);
     expect(controller.entryFor(song), isNull);
     expect(controller.downloadEntries, isEmpty);
+  });
+
+  testWidgets('下载前弹出确认框并显示数量与歌曲清单', (tester) async {
+    bool? result;
+    const songs = [
+      Song(id: 'a', hash: 'a', title: '第一首歌', artist: '歌手甲'),
+      Song(id: 'b', hash: 'b', title: '第二首歌', artist: '歌手乙'),
+      Song(id: 'c', hash: 'c', title: '第三首歌', artist: '歌手丙'),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await confirmDownloadSongs(context, songs: songs);
+              },
+              child: const Text('触发下载'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('触发下载'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('本次将下载 3 首歌曲：'), findsOneWidget);
+    expect(find.text('第一首歌'), findsOneWidget);
+    expect(find.text('第二首歌'), findsOneWidget);
+    expect(find.text('第三首歌'), findsOneWidget);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(result, isFalse);
+
+    await tester.tap(find.text('触发下载'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下载'));
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
   });
 }

@@ -57,7 +57,7 @@ class _PersonalizationSettingsPageState
                   _SettingsTile(
                     icon: Icons.auto_awesome_rounded,
                     title: '性能与特效',
-                    subtitle: '特效档位、60帧、歌词视图',
+        subtitle: '特效档位、60/120帧、歌词视图',
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => const PerformanceSettingsPage(),

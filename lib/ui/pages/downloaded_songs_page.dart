@@ -183,6 +183,10 @@ class _DownloadedList extends StatelessWidget {
                 child: AppSectionHeader(
                   title: '下载中',
                   subtitle: '${downloading.length} 首',
+                  action: TextButton(
+                    onPressed: () => downloads.pauseAllDownloads(),
+                    child: const Text('全部暂停'),
+                  ),
                 ),
               ),
               for (var index = 0; index < downloading.length; index++) ...[
@@ -205,6 +209,10 @@ class _DownloadedList extends StatelessWidget {
                 child: AppSectionHeader(
                   title: '已暂停',
                   subtitle: '${paused.length} 首 · 点击继续可断点续传',
+                  action: TextButton(
+                    onPressed: () => downloads.resumeAllDownloads(),
+                    child: const Text('全部继续'),
+                  ),
                 ),
               ),
               for (var index = 0; index < paused.length; index++) ...[

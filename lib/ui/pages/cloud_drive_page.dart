@@ -11,6 +11,7 @@ import '../widgets/artwork.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/now_playing_badge.dart';
 import '../widgets/song_action_sheets.dart';
+import '../widgets/download_confirm.dart';
 import 'artist_detail_page.dart';
 import '../adaptive_layout.dart';
 
@@ -584,10 +585,18 @@ class _CloudSongRow extends StatelessWidget {
                             title: player.downloadController!.isDownloaded(song)
                                 ? '已下载'
                                 : '下载',
-                            onTap: () => player.downloadController!.download(
-                              song,
-                              player.audioQuality,
-                            ),
+                            onTap: () async {
+                              final confirmed = await confirmDownloadSongs(
+                                context,
+                                songs: [song],
+                                title: '下载歌曲',
+                              );
+                              if (!confirmed) return;
+                              await player.downloadController!.download(
+                                song,
+                                player.audioQuality,
+                              );
+                            },
                           ),
                       ],
                     );
