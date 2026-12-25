@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'display_refresh_service.dart';
 
 /// 特效档位：在视觉效果与流畅度之间取舍。
 ///
@@ -16,11 +20,13 @@ class PerformanceSettings extends ChangeNotifier {
 
   static const _key = 'performance.effectLevel';
   static const _lockFpsKey = 'performance.lock60fps';
+  static const _highRefreshKey = 'performance.highRefreshRate120';
   static const _lyricModeKey = 'performance.lyricMode';
   static const _tiltKey = 'performance.lyricTilt';
 
   EffectLevel _effectLevel = EffectLevel.balanced;
   bool _lock60fps = true; // 默认锁 60fps
+  bool _highRefreshRate = false; // 120 帧高刷，默认跟随系统
   /// 歌词视图：0=景深滚动(默认) 1=斜排 2=十四行诗
   int _lyricMode = 0;
 
@@ -29,6 +35,7 @@ class PerformanceSettings extends ChangeNotifier {
 
   EffectLevel get effectLevel => _effectLevel;
   bool get lock60fps => _lock60fps;
+  bool get highRefreshRate => _highRefreshRate;
   int get lyricMode => _lyricMode;
   bool get slantedLyrics => _lyricMode != 0;
   double get lyricTilt => _lyricTilt;
@@ -47,9 +54,13 @@ class PerformanceSettings extends ChangeNotifier {
       );
     }
     _lock60fps = prefs.getBool(_lockFpsKey) ?? true;
+    _highRefreshRate = prefs.getBool(_highRefreshKey) ?? false;
     _lyricMode = prefs.getInt(_lyricModeKey) ?? 0;
     _lyricTilt = prefs.getDouble(_tiltKey) ?? -3;
     notifyListeners();
+    if (_highRefreshRate) {
+      unawaited(DisplayRefreshService.setHighRefreshRate(true));
+    }
   }
 
   Future<void> setEffectLevel(EffectLevel level) async {
@@ -66,6 +77,18 @@ class PerformanceSettings extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_lockFpsKey, value);
     notifyListeners();
+  }
+
+  /// 开启 120 帧高刷时同步解除 60 帧锁；关闭后回到系统默认刷新率。
+  Future<void> setHighRefreshRate(bool value) async {
+    if (_highRefreshRate == value) return;
+    _highRefreshRate = value;
+    if (value) _lock60fps = false;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_highRefreshKey, value);
+    if (value) await prefs.setBool(_lockFpsKey, false);
+    notifyListeners();
+    unawaited(DisplayRefreshService.setHighRefreshRate(value));
   }
 
   /// 设置斜排倾角（-10 ~ 0）。

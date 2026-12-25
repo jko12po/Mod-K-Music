@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/display_refresh_service.dart';
 import '../../services/performance_settings.dart';
 
 /// 性能与特效：独立二级页面，主设置页只留入口。
@@ -12,6 +13,18 @@ class PerformanceSettingsPage extends StatefulWidget {
 }
 
 class _PerformanceSettingsPageState extends State<PerformanceSettingsPage> {
+  double? _maxRefreshRate;
+
+  @override
+  void initState() {
+    super.initState();
+    if (DisplayRefreshService.isSupported) {
+      DisplayRefreshService.getMaxRefreshRate().then((rate) {
+        if (mounted) setState(() => _maxRefreshRate = rate);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -62,6 +75,27 @@ class _PerformanceSettingsPageState extends State<PerformanceSettingsPage> {
                 subtitle: const Text('限制动画刷新率，更省电且不易掉帧'),
                 value: perf.lock60fps,
                 onChanged: (v) => perf.setLock60fps(v),
+              ),
+              const Divider(height: 1),
+              SwitchListTile(
+                secondary: Icon(
+                  Icons.high_quality_rounded,
+                  color: theme.colorScheme.primary,
+                ),
+                title: const Text('120 帧高刷'),
+                subtitle: Text(
+                  !DisplayRefreshService.isSupported
+                      ? '仅 Android 设备支持'
+                      : (_maxRefreshRate ?? 0) >= 120
+                      ? '开启后优先使用 ${_maxRefreshRate!.round()}Hz 刷新率，滑动与切歌动画更顺滑'
+                      : _maxRefreshRate == null
+                      ? '正在检测设备刷新率...'
+                      : '当前设备最高 ${_maxRefreshRate!.round()}Hz，开启后优先使用最高刷新率',
+                ),
+                value: perf.highRefreshRate,
+                onChanged: DisplayRefreshService.isSupported
+                    ? (v) => perf.setHighRefreshRate(v)
+                    : null,
               ),
               // 歌词视图三选一：景深滚动 / 斜排 / 十四行诗
               const Divider(height: 1),

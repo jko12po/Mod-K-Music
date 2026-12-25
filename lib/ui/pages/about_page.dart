@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/app_config.dart';
 import '../../services/app_update_service.dart';
+import '../../services/github_update_service.dart';
 import '../../services/music_api.dart';
 import '../widgets/app_update_widgets.dart';
 import '../widgets/toast.dart';
@@ -14,10 +15,6 @@ import '../adaptive_layout.dart';
 
 class AboutPage extends StatefulWidget {
   const AboutPage({super.key, required this.api});
-
-  static final Uri _repositoryUri = Uri.parse(
-    'https://github.com/umr-xiaomai/kgka_Music_hl',
-  );
 
   final MusicApi api;
 
@@ -51,13 +48,18 @@ class _AboutPageState extends State<AboutPage> {
     }
   }
 
-  Future<void> _openRepository(BuildContext context) async {
+  Future<void> _openOwnGitHub() async {
+    final account = GitHubUpdateService.instance.currentAccount;
+    if (account == null) {
+      await checkAppUpdateManually(context: context, api: widget.api);
+      return;
+    }
     final opened = await launchUrl(
-      AboutPage._repositoryUri,
+      Uri.parse(account.releaseUrl),
       mode: LaunchMode.externalApplication,
     );
-    if (!opened) {
-      Toast.error('无法打开 GitHub 仓库链接');
+    if (!opened && mounted) {
+      Toast.error('无法打开 GitHub 链接');
     }
   }
 
@@ -106,13 +108,28 @@ class _AboutPageState extends State<AboutPage> {
                                       ),
                                 ),
                                 const SizedBox(height: 6),
-                                Text(
-                                  '一个专注播放体验的音乐应用。',
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: colorScheme.onSurfaceVariant,
-                                        height: 1.4,
+                                AnimatedBuilder(
+                                  animation: GitHubUpdateService.instance,
+                                  builder: (context, _) {
+                                    final account =
+                                        GitHubUpdateService.instance.currentAccount;
+                                    return GestureDetector(
+                                      onTap: _openOwnGitHub,
+                                      child: Text(
+                                        account == null
+                                            ? '开发者：祈 · 登录 GitHub 获取更新'
+                                            : '开发者：祈（${account.login}）',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color: colorScheme.primary,
+                                              fontWeight: FontWeight.w700,
+                                              height: 1.4,
+                                            ),
                                       ),
+                                    );
+                                  },
                                 ),
                               ],
                             ),
@@ -137,13 +154,13 @@ class _AboutPageState extends State<AboutPage> {
                             value: AppConfig.appName,
                           ),
                           const _InfoRow(
-                            label: '当前版本',
+                            label: '版本号',
                             value: AppConfig.appVersion,
                           ),
                           if (AppUpdateService.isSupportedPlatform)
                             _InfoLinkRow(
                               label: '检查更新',
-                              value: '检查新版本',
+                              value: '检查「祈」的更新',
                               icon: Icons.system_update_alt_rounded,
                               onTap: () => checkAppUpdateManually(
                                 context: context,
@@ -153,19 +170,8 @@ class _AboutPageState extends State<AboutPage> {
                           else
                             const _InfoRow(label: '检查更新', value: '暂不支持当前平台'),
                           const _InfoRow(
-                            label: '作者',
+                            label: '致敬原作者',
                             value: '小埋-XiaoMai，其他Github开发者',
-                          ),
-                          _InfoRow(
-                            label: '服务地址',
-                            value: AppConfig.hasCustomBaseUrl
-                                ? AppConfig.customBaseUrl!
-                                : AppConfig.apiBaseUrl,
-                          ),
-                          _InfoLinkRow(
-                            label: 'GitHub',
-                            value: 'umr-xiaomai/kgka_Music_hl',
-                            onTap: () => _openRepository(context),
                           ),
                         ],
                       ),
@@ -504,7 +510,7 @@ class _ChangelogLine extends StatelessWidget {
       if (match.start > lastEnd) {
         spans.add(
           TextSpan(
-            text: text.substring(lastEnd, match.start),
+            text: text.substring(match.start == 0 ? 0 : lastEnd, match.start),
             style: TextStyle(color: colorScheme.onSurface),
           ),
         );
@@ -548,16 +554,10 @@ class ChangelogVersion {
     this.lines = const [],
   });
 
-  /// 版本号，如 `v1.7.0`。
   final String version;
-
-  /// 版本发布日期（若 markdown 中包含）。
   final String? date;
-
-  /// 该版本的更新条目（已去掉 `- ` 前缀）。
   final List<String> lines;
 
-  /// 解析 markdown 更新日志，按 `## vX.X.X` 分块。
   static List<ChangelogVersion> parse(String content) {
     final lines = content.replaceAll('\r\n', '\n').split('\n');
     final versions = <ChangelogVersion>[];

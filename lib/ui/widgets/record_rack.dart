@@ -84,7 +84,7 @@ const Map<int, _SlotSpec> _kRackSlots = {
   -3: _SlotSpec(left: -230, top: 1340, width: 745, blur: 4.8),
   -2: _SlotSpec(left: -120, top: 1280, width: 685, blur: 2.8),
   -1: _SlotSpec(left: -10, top: 1220, width: 625, blur: 1.2),
-  0: _SlotSpec(left: 600, top: 1280, width: 540, blur: 0),
+  0: _SlotSpec(left: 530, top: 1240, width: 500, blur: 0),
   1: _SlotSpec(left: 235, top: 1100, width: 470, blur: 0.6),
   2: _SlotSpec(left: 320, top: 1040, width: 410, blur: 1.1),
   3: _SlotSpec(left: 405, top: 990, width: 355, blur: 1.7),
@@ -124,6 +124,8 @@ class _RecordRackViewState extends State<RecordRackView>
     with TickerProviderStateMixin {
   late final AnimationController _slide;
   late final AnimationController _enter;
+  late final AnimationController _popController;
+  final ValueNotifier<double> _pop = ValueNotifier<double>(0);
   final ValueNotifier<double> _scroll = ValueNotifier<double>(0);
   int _centerIndex = 0;
 
@@ -158,9 +160,19 @@ class _RecordRackViewState extends State<RecordRackView>
       vsync: this,
       duration: const Duration(milliseconds: 520),
     )..forward();
+    _popController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    )..addListener(() {
+        _pop.value = Curves.easeOutBack.transform(_popController.value).clamp(
+          0.0,
+          1.15,
+        );
+      });
     widget.player.addListener(_onPlayerChanged);
     _lastPlayerKey = _keyOf(widget.player.currentSong);
     _resetScrollToPlayer();
+    _triggerPop();
     _applySystemUi();
   }
 
@@ -183,6 +195,7 @@ class _RecordRackViewState extends State<RecordRackView>
     _randomTimer?.cancel();
     _slide.dispose();
     _enter.dispose();
+    _popController.dispose();
     _scroll.dispose();
     if (Platform.isAndroid) {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -289,10 +302,17 @@ class _RecordRackViewState extends State<RecordRackView>
   void _onSlideStatus(AnimationStatus status) {
     if (status != AnimationStatus.completed) return;
     _setScroll(_slideTo);
+    _triggerPop();
     if (_slidePlay) {
       _slidePlay = false;
       unawaited(_playCurrent());
     }
+  }
+
+  /// 当前唱片从唱片架里「弹出来」：带回弹的向前抽出动画。
+  void _triggerPop() {
+    _pop.value = 0;
+    _popController.forward(from: 0);
   }
 
   void _animateScrollTo(
@@ -370,6 +390,8 @@ class _RecordRackViewState extends State<RecordRackView>
     _slide.stop();
     _dragging = true;
     _slidePlay = false;
+    _popController.stop();
+    _pop.value = 0;
     _dragStartScroll = _scroll.value;
     _dragStartX = details.localPosition.dx;
   }
@@ -427,10 +449,10 @@ class _RecordRackViewState extends State<RecordRackView>
     if (n == 0) return entries;
     for (var i = 0; i < n; i++) {
       final base = i - scroll;
-      var rep = (-5.5 - base) / n;
+      var rep = (-4.8 - base) / n;
       var start = rep.ceil();
       var slot = base + start * n;
-      while (slot <= 11.0) {
+      while (slot <= 10.0) {
         entries.add(_RackEntry(songIndex: i, slot: slot, rep: start));
         start++;
         slot += n;
@@ -555,7 +577,11 @@ class _RecordRackViewState extends State<RecordRackView>
                 child: ValueListenableBuilder<double>(
                   valueListenable: _scroll,
                   builder: (context, scroll, _) {
-                    return _buildRack(scroll, u, width);
+                    return ValueListenableBuilder<double>(
+                      valueListenable: _pop,
+                      builder: (context, pop, _) =>
+                          _buildRack(scroll, u, width, pop),
+                    );
                   },
                 ),
               ),
@@ -578,13 +604,18 @@ class _RecordRackViewState extends State<RecordRackView>
     );
   }
 
-  Widget _buildRack(double scroll, double u, double width) {
+  Widget _buildRack(double scroll, double u, double width, double pop) {
     final entries = _entriesFor(scroll);
     final children = <Widget>[];
     for (final entry in entries) {
       final spec = _rackSpecFor(entry.slot);
       final song = widget.songs[entry.songIndex];
-      final scale = spec.width / _kRackCardSize;
+      final isActive = entry.slot.abs() < 0.55;
+      final cardPop = isActive ? pop : 0.0;
+      // 当前唱片向前弹出：向右下位移、放大、回正并加深投影。
+      final left = spec.left * u + 110 * u * cardPop;
+      final top = spec.top * u + 66 * u * cardPop;
+      final scale = (spec.width / _kRackCardSize) * (1 + 0.18 * cardPop);
       final cx = _kRackCardSize * u * 0.5;
       final cy = _kRackCardSize * 1.03 * u * 0.5;
       // 3D 透视：每张唱片盒沿架子向纵深倾斜，配合错切与侧壁厚度形成
@@ -597,17 +628,17 @@ class _RecordRackViewState extends State<RecordRackView>
         ..setEntry(1, 0, _kRackShear)
         ..scaleByDouble(scale, scale, 1.0, 1.0)
         ..translateByDouble(cx, cy, 0, 1)
-        ..rotateY(yaw)
+        ..rotateY(yaw * (1 - 0.45 * cardPop))
         ..rotateZ(-0.02)
         ..translateByDouble(-cx, -cy, 0, 1);
-      final sigma = spec.blur * u;
+      final sigma = isActive ? 0.0 : spec.blur * u;
       final haze = entry.slot > 2.0
           ? ((entry.slot - 2.0) * 0.045).clamp(0.0, 0.22)
           : 0.0;
       children.add(
         Positioned(
-          left: spec.left * u,
-          top: spec.top * u,
+          left: left,
+          top: top,
           width: _kRackCardSize * u,
           height: _kRackCardSize * 1.03 * u,
           child: Transform(
@@ -627,6 +658,7 @@ class _RecordRackViewState extends State<RecordRackView>
                     song: song,
                     size: _kRackCardSize * u,
                     haze: haze,
+                    pop: cardPop,
                   ),
                 ),
               ),
@@ -966,7 +998,7 @@ class _RackBackdrop extends StatelessWidget {
       children: [
         ColoredBox(color: const Color(0xFF38333E)),
         ImageFiltered(
-          imageFilter: ui.ImageFilter.blur(sigmaX: 46, sigmaY: 46),
+          imageFilter: ui.ImageFilter.blur(sigmaX: 32, sigmaY: 32),
           child: Transform.scale(
             scale: 1.3,
             child: SongArtwork(
@@ -1272,6 +1304,7 @@ class _RackCard extends StatelessWidget {
     required this.song,
     required this.size,
     this.haze = 0,
+    this.pop = 0,
   });
 
   final Song song;
@@ -1279,6 +1312,9 @@ class _RackCard extends StatelessWidget {
 
   /// 远处卡片的空气透视（越远越泛白、越淡）。
   final double haze;
+
+  /// 当前唱片从架子中弹出的程度（0~1.15）。
+  final double pop;
 
   @override
   Widget build(BuildContext context) {
@@ -1293,8 +1329,8 @@ class _RackCard extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          const Positioned.fill(
-            child: CustomPaint(painter: _JewelCasePainter()),
+          Positioned.fill(
+            child: CustomPaint(painter: _JewelCasePainter(pop: pop)),
           ),
           Positioned(
             left: insetX,
@@ -1352,7 +1388,9 @@ class _RackCard extends StatelessWidget {
 
 /// CD 盒的实体结构：左上角露出的透明塑料侧壁 + 多层倒角银边 + 合页 + 书脊。
 class _JewelCasePainter extends CustomPainter {
-  const _JewelCasePainter();
+  const _JewelCasePainter({this.pop = 0});
+
+  final double pop;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1380,17 +1418,17 @@ class _JewelCasePainter extends CustomPainter {
     canvas.drawRRect(
       shadow,
       Paint()
-        ..color = Colors.black.withValues(alpha: 0.68)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * 0.045),
+        ..color = Colors.black.withValues(alpha: (0.68 + 0.22 * pop).clamp(0, 1))
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * (0.045 + 0.03 * pop)),
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        Rect.fromLTWH(w * 0.04, w * 0.045, w, h),
+        Rect.fromLTWH(w * (0.04 + 0.04 * pop), w * (0.045 + 0.03 * pop), w, h),
         Radius.circular(r),
       ),
       Paint()
-        ..color = Colors.black.withValues(alpha: 0.42)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * 0.06),
+        ..color = Colors.black.withValues(alpha: (0.42 + 0.18 * pop).clamp(0, 1))
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, w * (0.06 + 0.04 * pop)),
     );
 
     // 2. 透明塑料盒的厚度：向左上偏移，露出明显的左侧壁与顶面。
@@ -1620,7 +1658,8 @@ class _JewelCasePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _JewelCasePainter oldDelegate) => false;
+  bool shouldRepaint(covariant _JewelCasePainter oldDelegate) =>
+      oldDelegate.pop != pop;
 }
 
 /// 右上角的「唱片架」小图标（Material Icons 里没有完全一致的）。

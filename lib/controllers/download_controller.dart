@@ -10,7 +10,13 @@ import '../services/download_metadata_writer.dart';
 import '../services/music_api.dart';
 
 /// 下载状态枚举。
-enum DownloadStatus { notDownloaded, downloading, downloaded, failed }
+enum DownloadStatus {
+  notDownloaded,
+  downloading,
+  downloaded,
+  failed,
+  paused,
+}
 
 /// 批量下载结果统计。
 class BatchDownloadResult {
@@ -203,13 +209,17 @@ class DownloadController extends ChangeNotifier {
         );
         final quality = AudioQuality.fromApiValue(item['quality'] as String?);
         final filePath = item['filePath'] as String?;
-        if (filePath == null) continue;
+        final paused = item['paused'] == true;
+        if (!paused && filePath == null) continue;
         final downloadedAtStr = item['downloadedAt'] as String?;
         _downloads[_downloadKey(song)] = DownloadEntry(
           song: song,
           quality: quality,
-          status: DownloadStatus.downloaded,
-          filePath: filePath,
+          status: paused ? DownloadStatus.paused : DownloadStatus.downloaded,
+          progress: paused
+              ? ((item['progress'] as num?)?.toDouble() ?? 0)
+              : 1,
+          filePath: paused ? null : filePath,
           downloadedAt: downloadedAtStr != null
               ? DateTime.tryParse(downloadedAtStr)
               : null,
@@ -272,13 +282,19 @@ class DownloadController extends ChangeNotifier {
   Future<void> _persistDownloads() async {
     final prefs = await SharedPreferences.getInstance();
     final list = _downloads.values
-        .where((e) => e.status == DownloadStatus.downloaded)
+        .where(
+          (e) =>
+              e.status == DownloadStatus.downloaded ||
+              e.status == DownloadStatus.paused,
+        )
         .map(
           (e) => {
             'song': e.song.toCache(),
             'quality': e.quality.apiValue,
             'filePath': e.filePath,
             'downloadedAt': e.downloadedAt?.toIso8601String(),
+            if (e.status == DownloadStatus.paused) 'paused': true,
+            if (e.status == DownloadStatus.paused) 'progress': e.progress,
           },
         )
         .toList();
@@ -399,12 +415,16 @@ class DownloadController extends ChangeNotifier {
     if (existing?.status == DownloadStatus.downloaded) return;
     final attempt = Object();
     _downloadAttempts[key] = attempt;
+    // 从暂停恢复时保留暂停前的进度，直到新的进度回调到达。
+    final resumeProgress = existing?.status == DownloadStatus.paused
+        ? existing!.progress
+        : 0.0;
 
     _downloads[key] = DownloadEntry(
       song: song,
       quality: quality,
       status: DownloadStatus.downloading,
-      progress: 0,
+      progress: resumeProgress,
     );
     notifyListeners();
 
@@ -458,12 +478,15 @@ class DownloadController extends ChangeNotifier {
         }
         final attempt = Object();
         _downloadAttempts[key] = attempt;
+        final resumeProgress = existing?.status == DownloadStatus.paused
+            ? existing!.progress
+            : 0.0;
 
         _downloads[key] = DownloadEntry(
           song: song,
           quality: quality,
           status: DownloadStatus.downloading,
-          progress: 0,
+          progress: resumeProgress,
         );
         notifyListeners();
 
@@ -692,10 +715,42 @@ class DownloadController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 暂停下载：中断当前传输但保留已下载的 `.part` 文件与进度，
+  /// 之后调用 [resumeDownload] 会从断点继续。
+  Future<void> pauseDownload(Song song) async {
+    final downloadKey = _downloadKey(song);
+    final entry = _downloads[downloadKey];
+    if (entry?.status != DownloadStatus.downloading) return;
+    final transferKey = _service.cacheKeyFor(song, entry!.quality);
+    // 先注销本次尝试，取消传输后不会把条目误标为失败。
+    _downloadAttempts.remove(downloadKey);
+    _downloads[downloadKey] = entry.copyWith(
+      status: DownloadStatus.paused,
+      progress: entry.progress,
+    );
+    notifyListeners();
+    await _service.cancel(transferKey);
+    await _persistDownloads();
+  }
+
+  /// 继续下载暂停的任务（断点续传）。
+  Future<void> resumeDownload(Song song) async {
+    final downloadKey = _downloadKey(song);
+    final entry = _downloads[downloadKey];
+    if (entry?.status != DownloadStatus.paused) return;
+    await download(song, entry!.quality);
+  }
+
   /// 取消下载。
   Future<void> cancelDownload(Song song) async {
     final downloadKey = _downloadKey(song);
     final entry = _downloads[downloadKey];
+    if (entry?.status == DownloadStatus.paused) {
+      _downloads.remove(downloadKey);
+      notifyListeners();
+      await _persistDownloads();
+      return;
+    }
     if (entry?.status != DownloadStatus.downloading) return;
     final transferKey = _service.cacheKeyFor(song, entry!.quality);
     _downloadAttempts.remove(downloadKey);

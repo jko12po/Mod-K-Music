@@ -180,6 +180,23 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kgka_music_hl/display")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getMaxRefreshRate" -> {
+                        val rate = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 60.0
+                        result.success(rate)
+                    }
+                    "setHighRefreshRate" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        runCatching { applyHighRefreshRate(enabled) }
+                            .onSuccess { result.success(it) }
+                            .onFailure { result.error("display_failed", it.message, null) }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kgka_music_hl/audio_effects")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -1003,6 +1020,24 @@ class MainActivity : AudioServiceActivity() {
         val downloadId = downloadManager.enqueue(request)
         updateDownloads[downloadId] = fileName
         registerDownloadReceiver()
+    }
+
+    /// 开启高刷时把窗口绑定到设备支持的最高刷新率显示模式（如 120Hz）。
+    /// 关闭时恢复系统默认显示模式，不影响其它界面与功能。
+    private fun applyHighRefreshRate(enabled: Boolean): Boolean {
+        val activeDisplay = display ?: return false
+        val attrs = window.attributes
+        if (enabled) {
+            val best = activeDisplay.supportedModes.maxByOrNull { it.refreshRate }
+                ?: return false
+            attrs.preferredDisplayModeId = best.modeId
+            attrs.preferredRefreshRate = best.refreshRate
+        } else {
+            attrs.preferredDisplayModeId = 0
+            attrs.preferredRefreshRate = 0f
+        }
+        window.attributes = attrs
+        return true
     }
 
     private fun registerDownloadReceiver() {

@@ -19,6 +19,9 @@ class MusicApi {
   /// 暴露 ApiClient 当前持有的后端 session key（由响应 header 自动保存）。
   String? get clientSessionId => _client.sessionId;
 
+  /// 暴露底层 ApiClient，供独立外部更新源（如「祈」通道）直接请求原始 URI。
+  ApiClient get client => _client;
+
   void setSession(LoginSession? session) {
     if (session == null) {
       _client.token = null;

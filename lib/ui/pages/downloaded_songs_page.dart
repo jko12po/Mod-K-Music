@@ -135,6 +135,9 @@ class _DownloadedList extends StatelessWidget {
         final downloading = entries
             .where((e) => e.status == DownloadStatus.downloading)
             .toList();
+        final paused = entries
+            .where((e) => e.status == DownloadStatus.paused)
+            .toList();
         final failed = entries
             .where((e) => e.status == DownloadStatus.failed)
             .toList();
@@ -183,8 +186,30 @@ class _DownloadedList extends StatelessWidget {
                 ),
               ),
               for (var index = 0; index < downloading.length; index++) ...[
-                _DownloadingRow(entry: downloading[index]),
+                _DownloadingRow(
+                  entry: downloading[index],
+                  downloads: downloads,
+                ),
                 if (index != downloading.length - 1)
+                  Divider(
+                    height: 1,
+                    indent: 76,
+                    endIndent: 12,
+                    color: colorScheme.outlineVariant.withValues(alpha: .7),
+                  ),
+              ],
+            ],
+            if (paused.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 20, 18, 2),
+                child: AppSectionHeader(
+                  title: '已暂停',
+                  subtitle: '${paused.length} 首 · 点击继续可断点续传',
+                ),
+              ),
+              for (var index = 0; index < paused.length; index++) ...[
+                _PausedRow(entry: paused[index], downloads: downloads),
+                if (index != paused.length - 1)
                   Divider(
                     height: 1,
                     indent: 76,
@@ -381,9 +406,10 @@ class _DownloadedSongRow extends StatelessWidget {
 
 /// 下载中行（显示进度）。
 class _DownloadingRow extends StatelessWidget {
-  const _DownloadingRow({required this.entry});
+  const _DownloadingRow({required this.entry, required this.downloads});
 
   final DownloadEntry entry;
+  final DownloadController downloads;
 
   @override
   Widget build(BuildContext context) {
@@ -399,23 +425,77 @@ class _DownloadingRow extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         style: Theme.of(context).textTheme.bodySmall,
       ),
-      trailing: SizedBox(
-        width: 28,
-        height: 28,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            CircularProgressIndicator(
-              value: entry.progress > 0 ? entry.progress : null,
-              strokeWidth: 2.5,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            width: 28,
+            height: 28,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                CircularProgressIndicator(
+                  value: entry.progress > 0 ? entry.progress : null,
+                  strokeWidth: 2.5,
+                ),
+                if (entry.progress > 0)
+                  Text(
+                    '${(entry.progress * 100).round()}',
+                    style: const TextStyle(fontSize: 9),
+                  ),
+              ],
             ),
-            if (entry.progress > 0)
-              Text(
-                '${(entry.progress * 100).round()}',
-                style: const TextStyle(fontSize: 9),
-              ),
-          ],
-        ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: '暂停下载',
+            icon: const Icon(Icons.pause_circle_outline_rounded),
+            onPressed: () => downloads.pauseDownload(song),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 已暂停行：可继续下载（断点续传）或取消并移除。
+class _PausedRow extends StatelessWidget {
+  const _PausedRow({required this.entry, required this.downloads});
+
+  final DownloadEntry entry;
+  final DownloadController downloads;
+
+  @override
+  Widget build(BuildContext context) {
+    final song = entry.song;
+    final colorScheme = Theme.of(context).colorScheme;
+    final percent = (entry.progress * 100).round();
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+      minVerticalPadding: 8,
+      leading: Artwork(url: song.coverUrl, size: 48, borderRadius: 8),
+      title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        percent > 0 ? '${song.artist} · 已暂停 $percent%' : '${song.artist} · 已暂停',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.bodySmall,
+      ),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: '继续下载',
+            icon: const Icon(Icons.play_circle_outline_rounded),
+            color: colorScheme.primary,
+            onPressed: () => downloads.resumeDownload(song),
+          ),
+          IconButton(
+            tooltip: '取消下载',
+            icon: const Icon(Icons.close_rounded),
+            onPressed: () => downloads.cancelDownload(song),
+          ),
+        ],
       ),
     );
   }

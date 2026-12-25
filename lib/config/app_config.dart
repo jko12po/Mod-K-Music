@@ -10,6 +10,15 @@ class AppConfig {
   static const _defaultApiBaseUrl = 'https://music.api.hoilai.cn';
   static const _customBaseUrlKey = 'settings.custom_api_base_url';
 
+  /// 新开发者「祈」的独立更新源（JSON 清单或 GitHub Releases latest API）。
+  /// 可在构建时通过 `--dart-define=KA_MUSIC_QI_UPDATE_URL=...` 指定，
+  /// 也可在「关于」页面随时修改，互不干扰原作者更新通道。
+  static const qiUpdateManifestUrl = String.fromEnvironment(
+    'KA_MUSIC_QI_UPDATE_URL',
+    defaultValue: '',
+  );
+  static const _qiUpdateUrlKey = 'settings.qi_update_url';
+
   static const apiBaseUrl = String.fromEnvironment(
     'KA_MUSIC_API_BASE_URL',
     defaultValue: _defaultApiBaseUrl,
@@ -39,6 +48,7 @@ class AppConfig {
   /// User-configured API base URL override. When non-null, takes precedence
   /// over the compile-time `apiBaseUrl`.
   static String? _customBaseUrl;
+  static String? _qiUpdateUrl;
 
   /// The effective API base URL (custom if set, otherwise the default).
   static String get effectiveBaseUrl => _customBaseUrl ?? apiBaseUrl;
@@ -51,6 +61,33 @@ class AppConfig {
 
   /// The default (built-in) API base URL.
   static String get defaultApiBaseUrl => apiBaseUrl;
+
+  /// 「祈」更新通道当前生效的地址（用户设置优先，其次构建期常量）。
+  static String get effectiveQiUpdateUrl =>
+      _qiUpdateUrl ?? qiUpdateManifestUrl;
+
+  static bool get hasCustomQiUpdateUrl =>
+      _qiUpdateUrl != null && _qiUpdateUrl!.trim().isNotEmpty;
+
+  static Future<void> loadQiUpdateUrl() async {
+    final prefs = await SharedPreferences.getInstance();
+    final stored = prefs.getString(_qiUpdateUrlKey);
+    if (stored != null && stored.trim().isNotEmpty) {
+      _qiUpdateUrl = stored.trim();
+    }
+  }
+
+  static Future<void> saveQiUpdateUrl(String? url) async {
+    final prefs = await SharedPreferences.getInstance();
+    final trimmed = url?.trim();
+    if (trimmed == null || trimmed.isEmpty || trimmed == qiUpdateManifestUrl) {
+      _qiUpdateUrl = null;
+      await prefs.remove(_qiUpdateUrlKey);
+    } else {
+      _qiUpdateUrl = trimmed;
+      await prefs.setString(_qiUpdateUrlKey, trimmed);
+    }
+  }
 
   /// Load the custom API base URL from persistent storage.
   static Future<void> loadCustomBaseUrl() async {

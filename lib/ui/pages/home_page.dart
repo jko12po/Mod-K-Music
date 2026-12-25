@@ -66,7 +66,7 @@ class _HomePageState extends State<HomePage> {
   final _scrollController = ScrollController();
   Future<_HomeData>? _future;
   late final AppUpdateService _updateService;
-  AppVersionInfo? _availableUpdate;
+  AppUpdateCheckResult? _availableUpdates;
   var _updateBannerDismissed = false;
   var _autoUpdateDialogShown = false;
   static const _shortVideoFmStation = FmStation(
@@ -353,27 +353,26 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _checkForUpdates() async {
     try {
-      final version = await _updateService.checkForUpdate();
-      if (!mounted || version == null) {
+      final result = await _updateService.checkAllUpdates();
+      if (!mounted || !result.hasUpdate) {
         return;
       }
 
-      if (version.forceUpdate) {
+      if (result.updates.any((v) => v.forceUpdate)) {
         if (_autoUpdateDialogShown) {
           return;
         }
         _autoUpdateDialogShown = true;
-        await showAppUpdateDialog(
+        await showAppUpdatesSheet(
           context: context,
           service: _updateService,
-          version: version,
-          force: true,
+          result: result,
         );
         return;
       }
 
       if (!_updateBannerDismissed) {
-        setState(() => _availableUpdate = version);
+        setState(() => _availableUpdates = result);
       }
     } catch (_) {
       // The automatic check should stay quiet; manual checks surface errors.
@@ -381,15 +380,14 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _showUpdateDetails() {
-    final version = _availableUpdate;
-    if (version == null) {
+    final result = _availableUpdates;
+    if (result == null || !result.hasUpdate) {
       return Future.value();
     }
-    return showAppUpdateDialog(
+    return showAppUpdatesSheet(
       context: context,
       service: _updateService,
-      version: version,
-      force: false,
+      result: result,
     );
   }
 
@@ -690,7 +688,7 @@ class _HomePageState extends State<HomePage> {
                             player: widget.player,
                             updateVersion: _updateBannerDismissed
                                 ? null
-                                : _availableUpdate,
+                        : _availableUpdates?.updates.first,
                             onUpdateTap: () {
                               _showUpdateDetails();
                             },
