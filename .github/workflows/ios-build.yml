@@ -26,9 +26,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          # 拉取 Git LFS 内容（lib/assets/logo.png 是 LFS 跟踪，AppIcon 需要真实图片）
-          lfs: true
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -63,27 +60,14 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      # 重建 iOS 工程（保证 Xcode 工程与当前 Flutter 版本匹配），
-      # 并补上“后台音频播放”权限（音乐类 App 必需）
-      - name: Recreate iOS project
+      # iOS 工程已随仓库提交（重新生成的 Runner.xcodeproj + 真实 AppIcon / Info.plist），
+      # 不再在 CI 里删除重建，避免丢掉 URL Scheme / ATS / 权限说明等本地配置。
+      # 这里只注入 DEVELOPMENT_TEAM 占位值，避免 Flutter 3.47.x 误报缺少 Team。
+      - name: Prepare iOS project
         run: |
-          rm -rf ios/
-          flutter create --platforms=ios .
-          # Flutter 3.47.x 的 _missingDevelopmentTeam() 通过
-          # buildSettings.containsKey('DEVELOPMENT_TEAM') 判断是否有 Team，
-          # 而 flutter create 未指定 team 时该键根本不存在，会偶发误报
-          # "requires a selected Development Team"。这里注入占位值让键存在
-          # （值无所谓，--no-codesign 仍会跳过实际签名）。
-          # 注意：CODE_SIGN_STYLE 只出现在 RunnerTests target 配置里，
-          # Runner target 必须用 INFOPLIST_FILE = Runner/Info.plist; 作为锚点。
           perl -pi -e 's/(\t*INFOPLIST_FILE = Runner\/Info\.plist;)/$1\n\t\t\t\tDEVELOPMENT_TEAM = 0000000000;/' ios/Runner.xcodeproj/project.pbxproj
           # 校验注入成功（三个 Runner 配置都应命中）
           grep -c "DEVELOPMENT_TEAM = 0000000000" ios/Runner.xcodeproj/project.pbxproj
-          /usr/libexec/PlistBuddy -c "Add UIBackgroundModes array" ios/Runner/Info.plist
-          /usr/libexec/PlistBuddy -c "Add UIBackgroundModes:0 string audio" ios/Runner/Info.plist
-          # 应用显示名称改为「KA Music」（iOS 工程每次都会重建，故在此设置）
-          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName KA Music" ios/Runner/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string KA Music" ios/Runner/Info.plist
-          /usr/libexec/PlistBuddy -c "Set :CFBundleName KA Music" ios/Runner/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleName string KA Music" ios/Runner/Info.plist
 
       # 替换 AppIcon：用 lib/assets/logo.png（1024x1024）生成全部 iOS 图标尺寸。
       # flutter create 重建工程后 AppIcon 是 Flutter 默认图标，这里用 sips（macOS

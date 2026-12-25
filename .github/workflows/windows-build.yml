@@ -36,28 +36,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          # 拉取 Git LFS 内容：lib/assets/logo.png 是 LFS 跟踪，缺失则启动后
-          # 图标/关于页空白。
-          # windows/runner/resources/app_icon.ico 已移出 LFS（见 .gitattributes），
-          # 作为普通二进制随仓库直接检出，不需要这里拉取。
-          lfs: true
-
-      - name: Verify LFS files are real
-        shell: pwsh
-        run: |
-          git lfs install --local | Out-Null
-          git lfs pull
-          # LFS pointer 是一段以 "version https://git-lfs" 开头的纯文本，
-          # 真实二进制不可能以它开头，用它做判据比看文件大小更可靠。
-          foreach ($f in @('lib/assets/logo.png')) {
-            if (-not (Test-Path $f)) { Write-Host "❌ 缺少文件 $f"; exit 1 }
-            $head = Get-Content -Path $f -TotalCount 1 -Encoding utf8
-            if ($head -like 'version https://git-lfs*') {
-              Write-Host "❌ $f 仍是 LFS pointer，未拉取到真实内容"; exit 1
-            }
-            Write-Host "  ✓ $f ($((Get-Item $f).Length) bytes)"
-          }
 
       # app_icon.ico 已不入 LFS，所以它必然是真实二进制。这里额外校验它是
       # 一个结构完好的 ICO：前 4 字节必须是 00 00 01 00（ICONDIR 的
