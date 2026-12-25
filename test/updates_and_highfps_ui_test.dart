@@ -6,10 +6,13 @@ import 'package:http/http.dart';
 import 'package:http/testing.dart';
 import 'package:kgka_music_hl/controllers/theme_controller.dart';
 import 'package:kgka_music_hl/core/api_client.dart';
+import 'package:kgka_music_hl/models/app_version.dart';
+import 'package:kgka_music_hl/services/app_update_service.dart';
 import 'package:kgka_music_hl/services/music_api.dart';
 import 'package:kgka_music_hl/services/performance_settings.dart';
 import 'package:kgka_music_hl/ui/pages/about_page.dart';
 import 'package:kgka_music_hl/ui/pages/performance_settings_page.dart';
+import 'package:kgka_music_hl/ui/widgets/app_update_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -50,6 +53,7 @@ void main() {
       expect(find.text('致敬原作者'), findsOneWidget);
       expect(find.text('小埋-XiaoMai，其他Github开发者'), findsOneWidget);
       expect(find.textContaining('开发者：祈'), findsOneWidget);
+      expect(find.textContaining('登录'), findsNothing);
       expect(find.text('服务地址'), findsNothing);
       expect(find.text('祈更新源'), findsNothing);
       expect(find.text('更新通道'), findsNothing);
@@ -78,6 +82,48 @@ void main() {
       await tester.tap(find.text('120 帧高刷'));
       await tester.pumpAndSettle();
       expect(PerformanceSettings.instance.highRefreshRate, isFalse);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('更新面板显示新版本与立即更新，不显示 GitHub 登录', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final api = MusicApi(
+      ApiClient(client: MockClient((_) async => Response('{}', 200))),
+    );
+    final service = AppUpdateService(api);
+    final version = AppVersionInfo(
+      platform: 'android',
+      versionName: '9.9.9',
+      versionCode: 999,
+      updateContent: '测试更新',
+      downloadUrl: 'https://example.com/a.apk',
+      forceUpdate: false,
+      channel: AppUpdateChannel.qi,
+    );
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showAppUpdatesSheet(
+                  context: context,
+                  service: service,
+                  result: AppUpdateCheckResult(qi: version),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('发现新版本 v9.9.9'), findsOneWidget);
+      expect(find.text('立即更新'), findsOneWidget);
+      expect(find.textContaining('登录'), findsNothing);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

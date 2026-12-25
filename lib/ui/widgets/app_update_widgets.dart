@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../design_tokens.dart';
 
 import '../../models/app_version.dart';
 import '../../services/app_update_service.dart';
-import '../../services/github_update_service.dart';
 import '../../services/music_api.dart';
 import 'toast.dart';
 
@@ -102,7 +100,7 @@ Future<void> checkAppUpdateManually({
   }
 }
 
-/// 「祈」魔改版独立更新面板：登录 GitHub 后从自己的仓库发布中下载更新。
+/// 「祈」魔改版独立更新面板：从 GitHub Releases 检测并下载更新。
 Future<void> showAppUpdatesSheet({
   required BuildContext context,
   required AppUpdateService service,
@@ -147,7 +145,7 @@ Future<void> showAppUpdatesSheet({
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '魔改版由「祈」独立发布，登录你的 GitHub 即可从自己的仓库下载更新',
+                    '魔改版由「祈」独立发布，更新包来自 GitHub Releases',
                     style: Theme.of(sheetContext).textTheme.bodySmall?.copyWith(
                       color: Theme.of(
                         sheetContext,
@@ -155,8 +153,6 @@ Future<void> showAppUpdatesSheet({
                     ),
                   ),
                   const SizedBox(height: 16),
-                  _GitHubLoginSection(),
-                  const SizedBox(height: 12),
                   _QiUpdateCard(
                     version: result.qi,
                     error: result.qiError,
@@ -171,186 +167,6 @@ Future<void> showAppUpdatesSheet({
       );
     },
   );
-}
-
-class _GitHubLoginSection extends StatefulWidget {
-  const _GitHubLoginSection();
-
-  @override
-  State<_GitHubLoginSection> createState() => _GitHubLoginSectionState();
-}
-
-class _GitHubLoginSectionState extends State<_GitHubLoginSection> {
-  final _tokenController = TextEditingController();
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _tokenController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _signIn() async {
-    final token = _tokenController.text.trim();
-    if (token.isEmpty) {
-      Toast.info('请先填写 GitHub 令牌');
-      return;
-    }
-    setState(() => _busy = true);
-    try {
-      final account = await GitHubUpdateService.instance.signInWithToken(token);
-      _tokenController.clear();
-      Toast.success('已登录 GitHub：${account.login}');
-    } catch (error) {
-      if (mounted) Toast.error('$error');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _pickRepo() async {
-    setState(() => _busy = true);
-    try {
-      final repos = await GitHubUpdateService.instance.listRepos();
-      if (!mounted) return;
-      if (repos.isEmpty) {
-        Toast.info('账号下没有仓库，请先创建一个用于发布更新的仓库');
-        return;
-      }
-      final picked = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => SimpleDialog(
-          title: const Text('选择更新仓库'),
-          children: [
-            for (final repo in repos)
-              SimpleDialogOption(
-                onPressed: () => Navigator.of(dialogContext).pop(repo),
-                child: Text(repo),
-              ),
-          ],
-        ),
-      );
-      if (picked != null) {
-        await GitHubUpdateService.instance.selectRepo(picked);
-        Toast.success('更新仓库已设为 $picked');
-      }
-    } catch (error) {
-      if (mounted) Toast.error('$error');
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return AnimatedBuilder(
-      animation: GitHubUpdateService.instance,
-      builder: (context, _) {
-        final account = GitHubUpdateService.instance.currentAccount;
-        if (account == null) {
-          return Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Icon(Icons.code_rounded, color: colorScheme.primary),
-                      const SizedBox(width: 8),
-                      Text(
-                        '登录你的 GitHub',
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '生成带 repo 权限的个人访问令牌后粘贴登录，更新包将只从你自己的仓库获取。',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    onPressed: () => launchUrl(
-                      GitHubUpdateService.tokenSettingsUri,
-                      mode: LaunchMode.externalApplication,
-                    ),
-                    icon: const Icon(Icons.open_in_new_rounded),
-                    label: const Text('前往 GitHub 生成令牌'),
-                  ),
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _tokenController,
-                    obscureText: true,
-                    decoration: const InputDecoration(
-                      hintText: '粘贴 GitHub Token (ghp_...)',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  FilledButton(
-                    onPressed: _busy ? null : _signIn,
-                    child: Text(_busy ? '登录中...' : '登录 GitHub'),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }
-        return Card(
-          margin: EdgeInsets.zero,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.check_circle_rounded, color: colorScheme.primary),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '已登录：${account.login}',
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => GitHubUpdateService.instance.signOut(),
-                      child: const Text('退出'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  account.hasRepo
-                      ? '更新仓库：${account.repo}'
-                      : '尚未选择更新仓库，发布 Releases 后请选择对应仓库',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                FilledButton.tonalIcon(
-                  onPressed: _busy ? null : _pickRepo,
-                  icon: const Icon(Icons.inventory_2_outlined),
-                  label: Text(account.hasRepo ? '更换更新仓库' : '选择更新仓库'),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
 }
 
 class _QiUpdateCard extends StatelessWidget {

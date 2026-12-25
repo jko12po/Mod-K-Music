@@ -6,7 +6,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_config.dart';
 import '../models/app_version.dart';
-import 'github_update_service.dart';
 import 'music_api.dart';
 
 /// 更新结果（双通道独立检测，互不覆盖、互不阻塞）。
@@ -55,7 +54,7 @@ class AppUpdateService {
     return latest.isNewerThanCurrent ? latest : null;
   }
 
-  /// 检测「祈」的独立更新（优先从已登录的 GitHub 仓库 Releases 获取）。
+  /// 检测「祈」的独立更新（直接从 GitHub Releases 获取，无需登录）。
   Future<AppUpdateCheckResult> checkAllUpdates({
     bool includeOriginal = false,
   }) async {
@@ -63,8 +62,7 @@ class AppUpdateService {
       return const AppUpdateCheckResult(qiConfigured: false);
     }
 
-    final github = GitHubUpdateService.instance;
-    final qiUrl = github.releaseApiUrl ?? AppConfig.effectiveQiUpdateUrl.trim();
+    final qiUrl = AppConfig.effectiveQiUpdateUrl.trim();
     final results = await Future.wait<Object?>([
       if (includeOriginal)
         checkForUpdate().then<Object?>((v) => v).catchError((Object e) => e),
@@ -97,10 +95,7 @@ class AppUpdateService {
     if (uri == null || !uri.hasScheme) {
       throw StateError('「祈」更新源地址无效');
     }
-    final raw = await _api.client.getRaw(
-      uri,
-      headers: GitHubUpdateService.instance.authHeaders,
-    );
+    final raw = await _api.client.getRaw(uri);
     final json = _asMap(raw);
     if (json.isEmpty) {
       throw StateError('「祈」更新源返回为空');

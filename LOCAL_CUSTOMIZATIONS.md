@@ -3,14 +3,14 @@
 本仓库在 upstream（原作者）基础上由**新开发者「祈」**维护。合并上游更新时，请保留以下本地化约定，避免被上游覆盖：
 
 ## 作者归属（设置 → 关于）
-- 顶部展示 **「开发者：祈」**，可登录「祈」自己的 GitHub 账号查看发布。
+- 顶部展示 **「开发者：祈」**（不提供任何登录入口）。
 - 仅保留 **「致敬原作者：小埋-XiaoMai，其他Github开发者」** 署名，不展示原作者更新入口、原作者仓库链接或服务地址。
 - 「关于」页应用信息只保留：应用名称、版本号、检查更新、致敬原作者。
 
-## 「祈」独立更新（GitHub 登录）
-- 入口：「检查更新」或「开发者：祈」处。
-- 登录：使用 GitHub 个人访问令牌（repo 权限）登录，选择自己用于发布更新的仓库；令牌仅保存在本机。
-- 检测：`GET https://api.github.com/repos/{owner}/{repo}/releases/latest`，解析 tag/body/首个 `.apk` 资源。
+## 「祈」独立更新（GitHub Releases，无需登录）
+- 入口：「设置 → 关于 → 检查更新」或首页新版本提示条。
+- 更新源：`AppConfig.qiUpdateManifestUrl` 默认 `https://api.github.com/repos/jko12po/Mod-K-Music/releases/latest`（公开仓库，无需登录；不要加回 GitHub 登录界面）。
+- 检测：解析 tag/body/首个 `.apk` 资源；`versionCode` 可写在 body 中（`versionCode: 412`），否则由版本号推导（4.1.2 → 412）。
 - 安装：Android 走原生 `kgka_music_hl/update` `downloadAndInstallApk` 一键下载安装，失败回退浏览器。
 - 原作者更新检测已从界面隐藏；`update.md` 只写「祈」魔改版自己的更新日志。
 

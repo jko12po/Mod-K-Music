@@ -25,7 +25,6 @@ import 'services/download_service.dart';
 import 'services/music_audio_handler.dart';
 import 'services/music_api.dart';
 import 'services/performance_settings.dart';
-import 'services/github_update_service.dart';
 import 'services/splash_settings.dart';
 import 'services/widget_sync_service.dart';
 import 'ui/pages/splash_page.dart';
@@ -45,7 +44,6 @@ Future<void> main() async {
   await LogService.instance.init();
   await AppConfig.loadCustomBaseUrl();
   await AppConfig.loadQiUpdateUrl();
-  await GitHubUpdateService.instance.load();
   await PerformanceSettings.instance.load();
   await SplashSettings.instance.load();
 

@@ -3,14 +3,11 @@ import '../widgets/liquid_glass_ui.dart';
 import '../design_tokens.dart';
 import '../widgets/app_section.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../config/app_config.dart';
 import '../../services/app_update_service.dart';
-import '../../services/github_update_service.dart';
 import '../../services/music_api.dart';
 import '../widgets/app_update_widgets.dart';
-import '../widgets/toast.dart';
 import '../adaptive_layout.dart';
 
 class AboutPage extends StatefulWidget {
@@ -45,21 +42,6 @@ class _AboutPageState extends State<AboutPage> {
       if (mounted) {
         setState(() => _changelogLoaded = true);
       }
-    }
-  }
-
-  Future<void> _openOwnGitHub() async {
-    final account = GitHubUpdateService.instance.currentAccount;
-    if (account == null) {
-      await checkAppUpdateManually(context: context, api: widget.api);
-      return;
-    }
-    final opened = await launchUrl(
-      Uri.parse(account.releaseUrl),
-      mode: LaunchMode.externalApplication,
-    );
-    if (!opened && mounted) {
-      Toast.error('无法打开 GitHub 链接');
     }
   }
 
@@ -108,28 +90,14 @@ class _AboutPageState extends State<AboutPage> {
                                       ),
                                 ),
                                 const SizedBox(height: 6),
-                                AnimatedBuilder(
-                                  animation: GitHubUpdateService.instance,
-                                  builder: (context, _) {
-                                    final account =
-                                        GitHubUpdateService.instance.currentAccount;
-                                    return GestureDetector(
-                                      onTap: _openOwnGitHub,
-                                      child: Text(
-                                        account == null
-                                            ? '开发者：祈 · 登录 GitHub 获取更新'
-                                            : '开发者：祈（${account.login}）',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color: colorScheme.primary,
-                                              fontWeight: FontWeight.w700,
-                                              height: 1.4,
-                                            ),
+                                Text(
+                                  '开发者：祈',
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: colorScheme.primary,
+                                        fontWeight: FontWeight.w700,
+                                        height: 1.4,
                                       ),
-                                    );
-                                  },
                                 ),
                               ],
                             ),
