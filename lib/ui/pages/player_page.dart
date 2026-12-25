@@ -188,6 +188,7 @@ class _PlayerBodyState extends State<_PlayerBody> {
   final _pageController = PageController();
   var _page = 0;
   var _pageScrolling = false;
+  _LyricDisplayMode _lyricDisplayMode = _LyricDisplayMode.lyricsOnly;
   bool? _lastSystemUiLandscape;
 
   bool get _lyricPageVisible => _page == _lyricPage || _pageScrolling;
@@ -276,6 +277,9 @@ class _PlayerBodyState extends State<_PlayerBody> {
                                   onQueue: () => _goToPage(_queuePage),
                                   isPageVisible:
                                       _page == _posterPage || _pageScrolling,
+                                  showTranslation:
+                                      _lyricDisplayMode ==
+                                      _LyricDisplayMode.lyricsWithTranslation,
                                   isWatch: isWatch,
                                 ),
                                 _LyricPlayerPage(
@@ -285,6 +289,11 @@ class _PlayerBodyState extends State<_PlayerBody> {
                                   player: widget.player,
                                   song: widget.song,
                                   isPageVisible: _lyricPageVisible,
+                                  displayMode: _lyricDisplayMode,
+                                  onDisplayModeChanged: (mode) {
+                                    if (mode == _lyricDisplayMode) return;
+                                    setState(() => _lyricDisplayMode = mode);
+                                  },
                                   isWatch: isWatch,
                                 ),
                                 Theme(
@@ -375,67 +384,12 @@ enum _LyricDisplayMode {
   lyricsWithRomanization,
 }
 
-enum _SubLineKind { none, translation, romanization }
-
-bool _hasHan(String text) {
-  for (final rune in text.runes) {
-    if ((rune >= 0x4E00 && rune <= 0x9FFF) ||
-        (rune >= 0x3400 && rune <= 0x4DBF)) {
-      return true;
-    }
-  }
-  return false;
+bool _lyricHasTranslation(List<LyricLine> lyrics) {
+  return lyrics.any((line) => line.translation?.trim().isNotEmpty ?? false);
 }
 
-bool _hasKana(String text) {
-  for (final rune in text.runes) {
-    if ((rune >= 0x3040 && rune <= 0x30FF) ||
-        (rune >= 0x31F0 && rune <= 0x31FF)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-bool _mainLyricsAreChinese(List<LyricLine> lyrics) {
-  var hanLines = 0;
-  var kanaLines = 0;
-  var counted = 0;
-  for (final line in lyrics) {
-    final text = line.text.trim();
-    if (text.isEmpty) continue;
-    counted++;
-    if (_hasHan(text)) hanLines++;
-    if (_hasKana(text)) kanaLines++;
-    if (counted >= 20) break;
-  }
-  if (counted == 0) return false;
-  if (kanaLines > 0) return false;
-  return hanLines * 2 >= counted;
-}
-
-_SubLineKind _classifySubLine(List<LyricLine> lyrics) {
-  if (_mainLyricsAreChinese(lyrics)) {
-    return _SubLineKind.none;
-  }
-  var translationCount = 0;
-  var hanTranslationCount = 0;
-  var romanizationCount = 0;
-  for (final line in lyrics) {
-    final t = line.translation?.trim();
-    if (t != null && t.isNotEmpty) {
-      translationCount++;
-      if (_hasHan(t)) hanTranslationCount++;
-    }
-    final r = line.romanization?.trim();
-    if (r != null && r.isNotEmpty) romanizationCount++;
-  }
-  if (translationCount > 0 && hanTranslationCount * 2 >= translationCount) {
-    return _SubLineKind.translation;
-  }
-  if (romanizationCount > 0) return _SubLineKind.romanization;
-  if (translationCount > 0) return _SubLineKind.translation;
-  return _SubLineKind.none;
+bool _lyricHasRomanization(List<LyricLine> lyrics) {
+  return lyrics.any((line) => line.romanization?.trim().isNotEmpty ?? false);
 }
 
 List<_LyricDisplayMode> _availableLyricDisplayModes(List<LyricLine> lyrics) {
@@ -443,16 +397,30 @@ List<_LyricDisplayMode> _availableLyricDisplayModes(List<LyricLine> lyrics) {
     return const [];
   }
 
-  final modes = <_LyricDisplayMode>[];
-  final kind = _classifySubLine(lyrics);
-  if (kind == _SubLineKind.translation) {
+  // Always default to the original lyrics. A translation button only appears
+  // when the source really provides translation for at least one line; no
+  // language heuristic is allowed to hide available translations.
+  final modes = <_LyricDisplayMode>[_LyricDisplayMode.lyricsOnly];
+  if (_lyricHasTranslation(lyrics)) {
     modes.add(_LyricDisplayMode.lyricsWithTranslation);
   }
-  modes.add(_LyricDisplayMode.lyricsOnly);
-  if (kind == _SubLineKind.romanization) {
+  if (_lyricHasRomanization(lyrics)) {
     modes.add(_LyricDisplayMode.lyricsWithRomanization);
   }
   return modes;
+}
+
+_LyricDisplayMode _normalizeLyricDisplayMode(
+  List<LyricLine> lyrics,
+  _LyricDisplayMode currentMode,
+) {
+  final availableModes = _availableLyricDisplayModes(lyrics);
+  if (availableModes.contains(currentMode)) {
+    return currentMode;
+  }
+  return availableModes.isNotEmpty
+      ? availableModes.first
+      : _LyricDisplayMode.lyricsOnly;
 }
 
 String _lyricDisplayModeLabel(_LyricDisplayMode mode) {
@@ -1522,6 +1490,7 @@ class _PosterPlayerPage extends StatefulWidget {
     required this.song,
     required this.onQueue,
     this.isPageVisible = true,
+    this.showTranslation = false,
     this.isWatch = false,
   });
 
@@ -1529,6 +1498,7 @@ class _PosterPlayerPage extends StatefulWidget {
   final Song song;
   final VoidCallback onQueue;
   final bool isPageVisible;
+  final bool showTranslation;
 
   /// 手表等极小屏：整页改为纵向滚动，控件尺寸同时压缩。
   final bool isWatch;
@@ -1694,6 +1664,7 @@ class _PosterPlayerPageState extends State<_PosterPlayerPage>
                 _PosterLyricPreview(
                   player: widget.player,
                   isPageVisible: widget.isPageVisible,
+                  showTranslation: widget.showTranslation,
                 ),
                 if (!compact) const SizedBox(height: 4),
                 _CommentEntry(player: widget.player, song: widget.song),
@@ -1746,6 +1717,7 @@ class _PosterPlayerPageState extends State<_PosterPlayerPage>
           _PosterLyricPreview(
             player: widget.player,
             isPageVisible: widget.isPageVisible,
+            showTranslation: widget.showTranslation,
             compact: true,
           ),
           const SizedBox(height: 2),
@@ -1786,11 +1758,13 @@ class _PosterLyricPreview extends StatefulWidget {
   const _PosterLyricPreview({
     required this.player,
     this.isPageVisible = true,
+    this.showTranslation = false,
     this.compact = false,
   });
 
   final PlayerController player;
   final bool isPageVisible;
+  final bool showTranslation;
 
   /// 手表等极小屏：缩小行高与字号，减少占用的竖向空间。
   final bool compact;
@@ -1909,7 +1883,7 @@ class _PosterLyricPreviewState extends State<_PosterLyricPreview> {
         : _activeLyricIndexFor(lyrics, _positionNotifier.value);
     final current = lyrics[index];
     final next = index + 1 < lyrics.length ? lyrics[index + 1] : null;
-    final showSubLine = _classifySubLine(lyrics) != _SubLineKind.none;
+    final showSubLine = widget.showTranslation;
     final currentStyle = Theme.of(context).textTheme.titleLarge!.copyWith(
       color: Colors.white.withValues(alpha: .96),
       fontSize: compact ? 15 : 24,
@@ -2000,12 +1974,16 @@ class _LyricPlayerPage extends StatefulWidget {
     required this.player,
     required this.song,
     required this.isPageVisible,
+    required this.displayMode,
+    required this.onDisplayModeChanged,
     this.isWatch = false,
   });
 
   final PlayerController player;
   final Song song;
   final bool isPageVisible;
+  final _LyricDisplayMode displayMode;
+  final ValueChanged<_LyricDisplayMode> onDisplayModeChanged;
 
   /// 手表等极小屏：压缩内边距、字号与悬浮按钮尺寸。
   final bool isWatch;
@@ -2016,7 +1994,6 @@ class _LyricPlayerPage extends StatefulWidget {
 
 class _LyricPlayerPageState extends State<_LyricPlayerPage>
     with AutomaticKeepAliveClientMixin {
-  late _LyricDisplayMode _displayMode;
   List<LyricLine> _lastLyrics = const [];
 
   /// 歌词字体缩放倍率（持久化）。
@@ -2035,7 +2012,6 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
         widget.player.lyricBlurEnabled &&
         PerformanceSettings.instance.blurEnabled;
     _lastIsPreparing = widget.player.isPreparing;
-    _displayMode = _initialLyricDisplayMode(_lastLyrics);
     _loadLyricScale();
     widget.player.addListener(_onPlayerLyricsChanged);
   }
@@ -2058,9 +2034,7 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
       _lastLyrics = widget.player.lyrics;
       _lastLyricBlurEnabled = effectiveBlur;
       _lastIsPreparing = widget.player.isPreparing;
-      setState(() {
-        _displayMode = _normalizeLyricDisplayMode(_lastLyrics, _displayMode);
-      });
+      setState(() {});
     }
   }
 
@@ -2088,57 +2062,21 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
       oldWidget.player.removeListener(_onPlayerLyricsChanged);
       widget.player.addListener(_onPlayerLyricsChanged);
     }
-    if (oldWidget.song.hash != widget.song.hash ||
-        oldWidget.player.lyrics != widget.player.lyrics) {
-      _displayMode = _normalizeLyricDisplayMode(
-        widget.player.lyrics,
-        _displayMode,
-      );
-    }
-  }
-
-  _LyricDisplayMode _initialLyricDisplayMode(List<LyricLine> lyrics) {
-    final availableModes = _availableLyricDisplayModes(lyrics);
-    return availableModes.isNotEmpty
-        ? availableModes.first
-        : _LyricDisplayMode.lyricsOnly;
-  }
-
-  _LyricDisplayMode _normalizeLyricDisplayMode(
-    List<LyricLine> lyrics,
-    _LyricDisplayMode currentMode,
-  ) {
-    final availableModes = _availableLyricDisplayModes(lyrics);
-    if (availableModes.contains(currentMode)) {
-      return currentMode;
-    }
-    return availableModes.isNotEmpty
-        ? availableModes.first
-        : _LyricDisplayMode.lyricsOnly;
-  }
-
-  void _toggleLyricDisplayMode() {
-    final availableModes = _availableLyricDisplayModes(widget.player.lyrics);
-    if (availableModes.length <= 1) {
-      return;
-    }
-
-    final currentIndex = availableModes.indexOf(_displayMode);
-    final nextIndex = currentIndex >= 0
-        ? (currentIndex + 1) % availableModes.length
-        : 0;
-    setState(() => _displayMode = availableModes[nextIndex]);
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
     final availableModes = _availableLyricDisplayModes(widget.player.lyrics);
-    final canToggleLyricDisplayMode = availableModes.length > 1;
     final displayMode = _normalizeLyricDisplayMode(
       widget.player.lyrics,
-      _displayMode,
+      widget.displayMode,
     );
+    if (displayMode != widget.displayMode) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onDisplayModeChanged(displayMode);
+      });
+    }
 
     return Padding(
       padding: widget.isWatch
@@ -2203,7 +2141,7 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
               ),
             ),
           ),
-          if (canToggleLyricDisplayMode)
+          if (availableModes.length > 1)
             Positioned(
               right: 0,
               bottom: widget.isWatch ? 2 : 16,
@@ -2212,23 +2150,106 @@ class _LyricPlayerPageState extends State<_LyricPlayerPage>
                 duration: const Duration(milliseconds: 200),
                 child: IgnorePointer(
                   ignoring: !_showBottomControls,
-                  child: _GlassIconButton(
-                    tooltip:
-                        '切换歌词模式（当前：${_lyricDisplayModeLabel(displayMode)}）',
-                    size: widget.isWatch ? 30 : null,
-                    onPressed: _toggleLyricDisplayMode,
-                    icon: switch (displayMode) {
-                      _LyricDisplayMode.lyricsWithTranslation =>
-                        Icons.translate_rounded,
-                      _LyricDisplayMode.lyricsWithRomanization =>
-                        Icons.record_voice_over_rounded,
-                      _LyricDisplayMode.lyricsOnly => Icons.lyrics_rounded,
-                    },
+                  child: _LyricModeToggle(
+                    modes: availableModes,
+                    current: displayMode,
+                    compact: widget.isWatch,
+                    onChanged: widget.onDisplayModeChanged,
                   ),
                 ),
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// 歌词文本下方的「原文 / 译」切换：默认原文，点“译”才显示翻译。
+class _LyricModeToggle extends StatelessWidget {
+  const _LyricModeToggle({
+    required this.modes,
+    required this.current,
+    required this.onChanged,
+    this.compact = false,
+  });
+
+  final List<_LyricDisplayMode> modes;
+  final _LyricDisplayMode current;
+  final ValueChanged<_LyricDisplayMode> onChanged;
+  final bool compact;
+
+  String _label(_LyricDisplayMode mode) => switch (mode) {
+    _LyricDisplayMode.lyricsOnly => '原文',
+    _LyricDisplayMode.lyricsWithTranslation => '译',
+    _LyricDisplayMode.lyricsWithRomanization => '音',
+  };
+
+  String _tooltip(_LyricDisplayMode mode) => switch (mode) {
+    _LyricDisplayMode.lyricsOnly => '原文',
+    _LyricDisplayMode.lyricsWithTranslation => '译',
+    _LyricDisplayMode.lyricsWithRomanization => '音译',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.all(compact ? 2 : 3),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: .09),
+        borderRadius: BorderRadius.circular(100),
+        border: Border.all(color: Colors.white.withValues(alpha: .16), width: .8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final mode in modes)
+            _buildSegment(context, mode, mode == current),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSegment(
+    BuildContext context,
+    _LyricDisplayMode mode,
+    bool selected,
+  ) {
+    final label = _label(mode);
+    return Tooltip(
+      message: _tooltip(mode),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: _tooltip(mode),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onChanged(mode),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 8 : 11,
+              vertical: compact ? 4 : 6,
+            ),
+            decoration: BoxDecoration(
+              color: selected
+                  ? Colors.white.withValues(alpha: .24)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(100),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: selected
+                    ? Colors.white
+                    : Colors.white.withValues(alpha: .62),
+                fontSize: compact ? 11 : 12.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                height: 1.1,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -2270,10 +2291,12 @@ class _LyricViewportState extends State<_LyricViewport> {
   int _currentLyricIndex = 0;
   Timer? _followTimer;
 
-  int _computeIndex() {
+  int _computeIndex({Duration? position}) {
     final lyrics = widget.lyrics;
     if (lyrics.isEmpty) return 0;
-    final pos = widget.player.lyricPosition + const Duration(milliseconds: 80);
+    final pos =
+        (position ?? widget.player.lyricPosition) +
+        const Duration(milliseconds: 80);
     var idx = 0;
     for (var i = 0; i < lyrics.length; i++) {
       if (pos >= lyrics[i].time) {
@@ -2288,14 +2311,6 @@ class _LyricViewportState extends State<_LyricViewport> {
   @override
   void initState() {
     super.initState();
-    _currentLyricIndex = _computeIndex();
-    _followTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
-      if (!mounted) return;
-      final idx = _computeIndex();
-      if (idx != _currentLyricIndex) {
-        setState(() => _currentLyricIndex = idx);
-      }
-    });
     _lyricController = LyricController();
     _lyricController.setOnTapLineCallback((position) {
       widget.player.seek(position);
@@ -2305,6 +2320,13 @@ class _LyricViewportState extends State<_LyricViewport> {
     _ticker = Ticker(_onTick);
     widget.player.addListener(_syncTicker);
     _syncTicker();
+    _currentLyricIndex = _computeIndex();
+    _applyProgress();
+    // Timer 兜底：即使页面可见性/帧回调被系统节流或状态不同步，歌词页也会
+    // 每 50ms 对齐一次当前进度；Ticker 仍负责 60fps 的逐字高亮与滚动动画。
+    _followTimer = Timer.periodic(const Duration(milliseconds: 50), (_) {
+      _applyProgress();
+    });
   }
 
   @override
@@ -2319,6 +2341,7 @@ class _LyricViewportState extends State<_LyricViewport> {
       _syncLyrics();
     }
     _syncTicker();
+    _applyProgress();
   }
 
   @override
@@ -2352,6 +2375,16 @@ class _LyricViewportState extends State<_LyricViewport> {
     );
   }
 
+  void _applyProgress() {
+    if (!mounted || _isUserSelecting || widget.player.isScrubbing) return;
+    final pos = widget.player.lyricPosition;
+    _lyricController.setProgress(pos);
+    final idx = _computeIndex(position: pos);
+    if (idx != _currentLyricIndex) {
+      setState(() => _currentLyricIndex = idx);
+    }
+  }
+
   void _syncTicker() {
     final shouldTick =
         widget.isPageVisible &&
@@ -2360,6 +2393,7 @@ class _LyricViewportState extends State<_LyricViewport> {
         !widget.player.isScrubbing &&
         !_isUserSelecting;
     if (shouldTick && !_ticker.isActive) {
+      _lyricController.setProgress(widget.player.lyricPosition);
       _ticker.start();
     } else if (!shouldTick && _ticker.isActive) {
       _ticker.stop();
@@ -2461,12 +2495,12 @@ class _LyricViewportState extends State<_LyricViewport> {
     final maxBlurSigma = blurEnabled ? _lyricBlurSigma : 0.0;
     final blurStep = blurEnabled ? _lyricBlurStep : 0.0;
 
-    final showSubLine =
-        _classifySubLine(widget.player.lyrics) != _SubLineKind.none;
+    final showTranslation =
+        widget.displayMode == _LyricDisplayMode.lyricsWithTranslation;
     final lyricMode = PerformanceSettings.instance.lyricMode;
     if (lyricMode == 3) {
       return VerticalLyricView(
-        showTranslation: showSubLine,
+        showTranslation: showTranslation,
         onSeek: (time) => widget.player.seek(time),
         lyrics: widget.player.lyrics,
         activeIndex: _currentLyricIndex,
@@ -2477,7 +2511,7 @@ class _LyricViewportState extends State<_LyricViewport> {
     }
     if (lyricMode == 2) {
       return SonnetLyricView(
-        showTranslation: showSubLine,
+        showTranslation: showTranslation,
         onSeek: (time) => widget.player.seek(time),
         lyrics: widget.player.lyrics,
         activeIndex: _currentLyricIndex,
@@ -2489,7 +2523,7 @@ class _LyricViewportState extends State<_LyricViewport> {
     }
     if (lyricMode == 1) {
       return SlantedLyricView(
-        showTranslation: showSubLine,
+        showTranslation: showTranslation,
         onSeek: (time) => widget.player.seek(time),
         lyrics: widget.player.lyrics,
         activeIndex: _currentLyricIndex,

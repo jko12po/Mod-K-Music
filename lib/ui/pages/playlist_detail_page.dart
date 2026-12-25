@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import '../widgets/card_stack_3d.dart';
+import '../widgets/record_rack.dart';
 import '../widgets/app_section.dart';
 import '../widgets/app_feedback.dart';
 import '../design_tokens.dart';
@@ -553,6 +553,19 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     if (entryRefresh != null && !_isStaticCollection) {
       unawaited(_syncPlayingQueueAfterEntryRefresh(startedQueue, entryRefresh));
     }
+  }
+
+  /// 唱片架里切歌：同样把当前歌单作为播放队列，保证「下一首」顺序一致。
+  Future<void> _playFromRack(Song song) async {
+    final queue = List<Song>.of(_filteredSongs);
+    if (queue.isEmpty) return;
+    await widget.player.playSong(
+      song,
+      queue: queue,
+      origin: _currentQueueOrigin,
+    );
+    if (!mounted) return;
+    _showPlaybackErrorIfNeeded();
   }
 
   Future<void> _syncPlayingQueueAfterEntryRefresh(
@@ -1381,6 +1394,22 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
     );
     final hasCollapsedTitle = _showCollapsedTitle || _isSearching;
 
+    // 卡片模式 = 沉浸式「唱片架」整屏视图。
+    if (_cardMode &&
+        (widget.playlist.isLikedPlaylist || _isStaticCollection)) {
+      return RecordRackView(
+        songs: visibleSongs,
+        player: widget.player,
+        auth: widget.auth,
+        onExit: () => setState(() => _cardMode = false),
+        onSearch: () {
+          setState(() => _cardMode = false);
+          _toggleSearch();
+        },
+        onPlaySong: _playFromRack,
+      );
+    }
+
     return Scaffold(
       backgroundColor: colorScheme.surface,
       extendBody: true,
@@ -1483,14 +1512,18 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                                 _isStaticCollection)
                               IconButton(
                                 tooltip: _cardMode ? '回到列表' : '卡片模式',
-                                onPressed: () =>
-                                    setState(() => _cardMode = !_cardMode),
+                                onPressed: () {
+                                  final next = !_cardMode;
+                                  setState(() => _cardMode = next);
+                                  if (next) unawaited(_loadAllSongs());
+                                },
                                 icon: Icon(
                                   _cardMode
                                       ? Icons.view_list_rounded
                                       : Icons.view_agenda_rounded,
                                 ),
-                              ),                            if (!widget.readOnly)
+                              ),
+                            if (!widget.readOnly)
                               IconButton(
                                 tooltip: '导入歌单',
                                 onPressed: () => showImportPlaylistSheet(
@@ -1633,28 +1666,6 @@ class _PlaylistDetailPageState extends State<PlaylistDetailPage> {
                               else if (_searchQuery.isNotEmpty &&
                                   visibleSongs.isEmpty)
                                 const SliverToBoxAdapter(child: _SearchEmpty()),
-                              // 卡片模式：默认关闭，由右上角按钮切换（对齐 CurrentMusicX）
-                              if (_cardMode &&
-                                  (widget.playlist.isLikedPlaylist ||
-                                      _isStaticCollection) &&
-                                  visibleSongs.isNotEmpty)
-                                SliverToBoxAdapter(
-                                  child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      16,
-                                      4,
-                                      16,
-                                      12,
-                                    ),
-                                    child: CardStack3D(
-                                      songs: visibleSongs,
-                                      onPlay: (song) => widget.player.playSong(
-                                        song,
-                                        queue: List<Song>.from(visibleSongs),
-                                      ),
-                                    ),
-                                  ),
-                                ),
                               if (!_cardMode && visibleSongs.isNotEmpty) ...[
                                 SliverPadding(
                                   padding: const EdgeInsets.fromLTRB(

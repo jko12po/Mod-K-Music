@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
@@ -20,12 +20,16 @@ class SongArtwork extends StatefulWidget {
     required this.size,
     this.borderRadius = 8,
     this.icon = Icons.music_note_rounded,
+    this.cacheWidth,
   });
 
   final Song song;
   final double size;
   final double borderRadius;
   final IconData icon;
+
+  /// 解码尺寸（像素）。为空时沿用原来的 `size * 2`。
+  final int? cacheWidth;
 
   @override
   State<SongArtwork> createState() => _SongArtworkState();
@@ -98,6 +102,7 @@ class _SongArtworkState extends State<SongArtwork> {
       size: widget.size,
       borderRadius: widget.borderRadius,
       icon: widget.icon,
+      cacheWidth: widget.cacheWidth,
     );
   }
 }

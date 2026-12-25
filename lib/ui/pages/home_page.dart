@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show ImageFilter;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import '../widgets/app_feedback.dart';
@@ -20,7 +20,6 @@ import '../widgets/app_update_widgets.dart';
 import '../widgets/artwork.dart';
 import '../widgets/favorite_button.dart';
 import '../widgets/song_artwork.dart';
-import '../widgets/cover_palette.dart';
 import '../widgets/now_playing_badge.dart';
 import '../widgets/toast.dart';
 import 'artist_detail_page.dart';
@@ -1313,18 +1312,7 @@ class _RecommendContentView extends StatelessWidget {
 
     final discovery = <Widget>[
       if (!isCarMode) ...[
-        _DiscoveryHeroRail(
-          player: player,
-          songs: personalFmPreviewSongs.isNotEmpty
-              ? personalFmPreviewSongs
-              : (shortVideoFmPreviewSongs.isNotEmpty
-                    ? shortVideoFmPreviewSongs
-                    : data.daily.songs),
-          onPersonalFmPlay: onPersonalFmPlay,
-          isPersonalFmLoading: isPersonalFmLoading,
-          personalFmPreviewSong: personalFmPreviewSong,
-          onPlay: onPlay,
-        ),
+        _HomeCoverStack(songs: data.daily.songs, onPlay: onPlay),
         const SizedBox(height: AppSpacing.xxl),
       ],
       if (data.daily.songs.isNotEmpty) ...[
@@ -1429,444 +1417,392 @@ class _RecommendContentView extends StatelessWidget {
   }
 }
 
-/// 首页顶部横向推荐带：红心 Radio 卡片 + 短视频热歌 + 圆形歌单封面。
-class _DiscoveryHeroRail extends StatefulWidget {
-  const _DiscoveryHeroRail({
-    required this.player,
-    required this.songs,
-    required this.onPersonalFmPlay,
-    required this.isPersonalFmLoading,
-    required this.personalFmPreviewSong,
-    required this.onPlay,
-  });
-
-  final PlayerController player;
-  final List<Song> songs;
-  final VoidCallback onPersonalFmPlay;
-  final bool isPersonalFmLoading;
-  final Song? personalFmPreviewSong;
-  final void Function(Song song, List<Song> queue) onPlay;
-
-  @override
-  State<_DiscoveryHeroRail> createState() => _DiscoveryHeroRailState();
-}
-
-class _DiscoveryHeroRailState extends State<_DiscoveryHeroRail> {
-  int _selectedIndex = 0;
-
-  @override
-  void didUpdateWidget(covariant _DiscoveryHeroRail oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.songs.isEmpty) {
-      _selectedIndex = 0;
-    } else if (_selectedIndex >= widget.songs.length) {
-      _selectedIndex = widget.songs.length - 1;
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: widget.player,
-      builder: (context, _) {
-        final currentFmSong = widget.player.isPersonalFmActive
-            ? widget.player.currentSong
-            : null;
-        final selectedSong = widget.songs.isEmpty
-            ? null
-            : widget.songs[_selectedIndex.clamp(0, widget.songs.length - 1)];
-        final heroSong =
-            currentFmSong ?? selectedSong ?? widget.personalFmPreviewSong;
-        final fmLoading =
-            widget.isPersonalFmLoading || widget.player.isLoadingPersonalFm;
-        final fmPlaying =
-            widget.player.isPersonalFmActive && widget.player.isPlaying;
-
-        return SizedBox(
-          height: 150,
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              // 左侧红心 Radio 卡片固定不动；右侧歌曲封面卡片可横向滑动，
-              // 第一张圆形封面有一半压在卡片下方，卡片右侧磨砂透出模糊封面。
-              Positioned(
-                left: 178 - 75,
-                right: 0,
-                top: 0,
-                bottom: 0,
-                child: _SongCoverCarousel(
-                  songs: widget.songs,
-                  onSelected: (index) {
-                    if (index != _selectedIndex) {
-                      setState(() => _selectedIndex = index);
-                    }
-                  },
-                  onPlay: widget.onPlay,
-                ),
-              ),
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: 178,
-                child: _RadioCard(
-                  subtitle: heroSong == null
-                      ? '根据你的口味持续更新'
-                      : '${heroSong.artist} - ${heroSong.title}',
-                  coverUrl: heroSong?.coverUrl,
-                  loading: fmLoading,
-                  playing: fmPlaying,
-                  onTap: fmLoading ? null : widget.onPersonalFmPlay,
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-/// 横向滑动的歌曲封面卡片：松手吸附到最近的歌曲并播放。
-class _SongCoverCarousel extends StatefulWidget {
-  const _SongCoverCarousel({
-    required this.songs,
-    required this.onPlay,
-    this.onSelected,
-  });
+/// 首页顶部封面扇形堆叠（对齐 QQ 音乐「Current Music」的每日推荐卡片）。
+///
+/// 5 张圆角封面像手牌一样从底部中心展开：中间最大、最靠前；两侧依次缩小、
+/// 抬高并向外倾斜；最外侧两张压在最下面。左右拖动时整组卡片连续转动，
+/// 滑到最外侧的旧卡片逐渐缩小并淡出，另一侧的新卡片从远处淡入；点按任意
+/// 一张卡片会把它转到中间并播放。
+class _HomeCoverStack extends StatefulWidget {
+  const _HomeCoverStack({required this.songs, required this.onPlay});
 
   final List<Song> songs;
   final void Function(Song song, List<Song> queue) onPlay;
-  final ValueChanged<int>? onSelected;
 
   @override
-  State<_SongCoverCarousel> createState() => _SongCoverCarouselState();
+  State<_HomeCoverStack> createState() => _HomeCoverStackState();
 }
 
-class _SongCoverCarouselState extends State<_SongCoverCarousel> {
-  static const _itemExtent = 162.0; // 150 圆形封面 + 12 间距
+class _CoverFanSlot {
+  const _CoverFanSlot(this.song, this.slot, this.index);
 
-  final _scrollController = ScrollController();
-  int _currentIndex = 0;
-  int _lastPlayedIndex = 0;
-
-  @override
-  void didUpdateWidget(covariant _SongCoverCarousel oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final maxIndex = widget.songs.isEmpty ? 0 : widget.songs.length - 1;
-    _currentIndex = _currentIndex.clamp(0, maxIndex);
-    _lastPlayedIndex = _lastPlayedIndex.clamp(0, maxIndex);
-  }
-
-  @override
-  void dispose() {
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  void _playIndex(int index) {
-    if (index < 0 || index >= widget.songs.length) return;
-    if (index == _lastPlayedIndex) return;
-    _lastPlayedIndex = index;
-    widget.onPlay(widget.songs[index], widget.songs);
-  }
-
-  void _onScrollEnd() {
-    if (!_scrollController.hasClients || widget.songs.isEmpty) return;
-    final position = _scrollController.position;
-    final maxExtent = position.maxScrollExtent;
-    final offset = position.pixels.clamp(0.0, maxExtent);
-    var index = (offset / _itemExtent).round();
-    index = index.clamp(0, widget.songs.length - 1);
-    final target = (index * _itemExtent).clamp(0.0, maxExtent);
-    if ((offset - target).abs() > 0.5) {
-      _scrollController.animateTo(
-        target,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
-      );
-    }
-    if (index != _currentIndex) {
-      setState(() => _currentIndex = index);
-      widget.onSelected?.call(index);
-    }
-    _playIndex(index);
-  }
-
-  void _onTapIndex(int index) {
-    if (index == _currentIndex) {
-      widget.onSelected?.call(index);
-      _lastPlayedIndex = -1;
-      _playIndex(index);
-      return;
-    }
-    if (!_scrollController.hasClients) return;
-    final target = (index * _itemExtent).clamp(
-      0.0,
-      _scrollController.position.maxScrollExtent,
-    );
-    _scrollController.animateTo(
-      target,
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOutCubic,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (widget.songs.isEmpty) return const SizedBox.shrink();
-    return NotificationListener<ScrollEndNotification>(
-      onNotification: (notification) {
-        if (notification.depth == 0) _onScrollEnd();
-        return false;
-      },
-      child: ListView.builder(
-        controller: _scrollController,
-        scrollDirection: Axis.horizontal,
-        physics: const ClampingScrollPhysics(),
-        padding: EdgeInsets.zero,
-        itemExtent: _itemExtent,
-        itemCount: widget.songs.length,
-        itemBuilder: (context, index) {
-          final song = widget.songs[index];
-          return Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: GestureDetector(
-              onTap: () => _onTapIndex(index),
-              child: Tooltip(
-                message: '${song.title} - ${song.artist}',
-                child: ClipOval(
-                  child: Artwork(
-                    url: song.coverUrl,
-                    size: 150,
-                    borderRadius: 150,
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
+  final Song song;
+  final double slot;
+  final int index;
 }
 
-class _RadioCard extends StatefulWidget {
-  const _RadioCard({
-    required this.subtitle,
-    required this.coverUrl,
-    required this.loading,
-    required this.playing,
-    required this.onTap,
-  });
+class _HomeCoverStackState extends State<_HomeCoverStack>
+    with SingleTickerProviderStateMixin {
+  List<Song> _songs = const [];
+  late final AnimationController _controller;
 
-  final String subtitle;
-  final String? coverUrl;
-  final bool loading;
-  final bool playing;
-  final VoidCallback? onTap;
-
-  @override
-  State<_RadioCard> createState() => _RadioCardState();
-}
-
-class _RadioCardState extends State<_RadioCard> {
-  static const _fallbackAccent = Color(0xFFFF8A3D);
-
-  Color? _accent;
+  /// 当前滚动位置（以歌曲索引为单位，可带小数）。卡片 slot = 索引 - _pos。
+  double _pos = 0;
+  double _from = 0;
+  double _to = 0;
+  bool _animPlay = false;
+  int _animStartCenter = 0;
+  bool _dragging = false;
+  double _dragStartX = 0;
+  double _dragStartPos = 0;
+  int _center = 0;
+  double _dragUnit = 300;
 
   @override
   void initState() {
     super.initState();
-    _refreshAccent();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 380),
+    )
+      ..addListener(_onTick)
+      ..addStatusListener(_onStatus);
+    _initSongs();
   }
 
   @override
-  void didUpdateWidget(covariant _RadioCard oldWidget) {
+  void didUpdateWidget(covariant _HomeCoverStack oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.coverUrl != widget.coverUrl) {
-      _refreshAccent();
+    if (!identical(oldWidget.songs, widget.songs)) {
+      _controller.stop();
+      _initSongs();
     }
   }
 
-  Future<void> _refreshAccent() async {
-    final url = widget.coverUrl;
-    final color = await CoverPalette.colorFor(url);
-    if (!mounted || widget.coverUrl != url) return;
-    setState(() => _accent = color);
+  void _initSongs() {
+    final pool = List<Song>.of(widget.songs);
+    if (pool.length > 1) {
+      pool.shuffle(math.Random());
+    }
+    _songs = pool;
+    _pos = 0;
+    _center = 0;
+    _dragging = false;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  int get _count => _songs.length;
+
+  int _mod(int value) {
+    if (_count <= 0) return 0;
+    return ((value % _count) + _count) % _count;
+  }
+
+  void _onTick() {
+    final t = Curves.easeOutCubic.transform(_controller.value);
+    _setPos(_from + (_to - _from) * t);
+  }
+
+  void _onStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    _setPos(_to);
+    if (_animPlay && _mod(_to.round()) != _animStartCenter) {
+      widget.onPlay(_songs[_center], _songs);
+    }
+  }
+
+  void _setPos(double value) {
+    _pos = value;
+    final next = _mod(value.round());
+    if (next != _center) {
+      setState(() => _center = next);
+    }
+  }
+
+  void _animateTo(double target, {required bool play, Duration? duration}) {
+    if (_count == 0) return;
+    _from = _pos;
+    _to = target;
+    _animPlay = play;
+    _animStartCenter = _mod(_pos.round());
+    _controller.duration = duration ?? const Duration(milliseconds: 380);
+    _controller.forward(from: 0);
+  }
+
+  void _onDragStart(DragStartDetails details) {
+    _controller.stop();
+    _dragging = true;
+    _dragStartX = details.localPosition.dx;
+    _dragStartPos = _pos;
+  }
+
+  void _onDragUpdate(DragUpdateDetails details) {
+    if (!_dragging) return;
+    final dx = details.localPosition.dx - _dragStartX;
+    // 内容跟手：向左拖，卡片向左走（索引变大）。
+    _setPos(_dragStartPos - dx / _dragUnit);
+  }
+
+  void _onDragEnd(DragEndDetails details) {
+    if (!_dragging) return;
+    _dragging = false;
+    final velocity = details.primaryVelocity ?? 0;
+    final projected = _pos - (velocity / _dragUnit) * 0.16;
+    final target = projected.roundToDouble();
+    _animateTo(
+      target,
+      play: true,
+      duration: const Duration(milliseconds: 340),
+    );
+  }
+
+  void _onCardTap(_CoverFanSlot entry) {
+    if (_controller.isAnimating) return;
+    if (entry.slot.abs() < 0.5) {
+      widget.onPlay(_songs[_center], _songs);
+      return;
+    }
+    _animateTo(
+      _pos + entry.slot,
+      play: true,
+      duration: const Duration(milliseconds: 420),
+    );
+  }
+
+  double _slotScale(double a) {
+    if (a <= 1) return 1 - .152 * a;
+    if (a <= 2) return .848 - .198 * (a - 1);
+    return .65 - .16 * (a - 2);
+  }
+
+  /// 卡片底部中心到中轴的横向距离（以扇面宽度为单位）。
+  double _slotDx(double a) {
+    if (a <= 1) return .211 * a;
+    if (a <= 2) return .211 + .111 * (a - 1);
+    return .322 + .09 * (a - 2);
+  }
+
+  double _slotAngle(double a) {
+    if (a <= 1) return .10 * a;
+    if (a <= 2) return .10 + .05 * (a - 1);
+    return .15 + .04 * (a - 2);
+  }
+
+  Widget _buildCardFace(BuildContext context, Song song, double size) {
+    final radius = size * 0.03;
+    return Semantics(
+      label: '${song.title} - ${song.artist}',
+      button: true,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(radius),
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: .17),
+              blurRadius: size * .10,
+              offset: Offset(0, size * .035),
+            ),
+            BoxShadow(
+              color: Colors.black.withValues(alpha: .10),
+              blurRadius: size * .025,
+              offset: Offset(0, size * .012),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(radius),
+          child: SongArtwork(
+            song: song,
+            size: size,
+            borderRadius: radius,
+            cacheWidth: 720,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSlot(
+    BuildContext context,
+    _CoverFanSlot entry,
+    double width,
+    double cardSize,
+  ) {
+    final slot = entry.slot;
+    final a = slot.abs();
+    if (a >= 2.95) return const SizedBox.shrink();
+    final sign = slot < 0 ? -1.0 : 1.0;
+    final scale = _slotScale(a);
+    final angle = sign * _slotAngle(a);
+    final dx = sign * _slotDx(a) * width;
+    final lift = .0114 * math.min(a, 2.4) * width;
+    final opacity = a <= 2 ? 1.0 : ((2.95 - a) / .95).clamp(0.0, 1.0);
+    // 卡片中心 = width/2 + dx；外层按 bottomCenter 缩放/旋转，中心不偏移。
+    final left = (width - cardSize) / 2 + dx;
+    return Positioned(
+      key: ValueKey('fan-${entry.song.source.name}-${entry.song.hash}-${entry.song.id}'),
+      bottom: lift,
+      left: left,
+      width: cardSize,
+      height: cardSize,
+        child: Opacity(
+          opacity: opacity,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _onCardTap(entry),
+            child: Transform.scale(
+              scale: scale,
+              alignment: Alignment.bottomCenter,
+              child: Transform.rotate(
+                angle: angle,
+                alignment: Alignment.bottomCenter,
+                child: RepaintBoundary(
+                  child: _buildCardFace(context, entry.song, cardSize),
+                ),
+              ),
+            ),
+          ),
+        ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final accent = _accent ?? _fallbackAccent;
-    final light = Color.lerp(accent, Colors.white, .62)!;
-    final lighter = Color.lerp(accent, Colors.white, .84)!;
-    final subtitleColor = Color.lerp(accent, Colors.black, .55)!;
-    final playColor = Color.lerp(accent, Colors.black, .28)!;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(AppRadius.xl),
-        onTap: widget.onTap,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadius.xl),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: [light, lighter],
-                    ),
-                  ),
-                ),
+    if (_songs.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final width = screenWidth > 1280 ? 1280.0 : screenWidth;
+    final u = width / 1224.0;
+    final cardSize = 464.0 * u;
+    final active = _songs[_center];
+    _dragUnit = width * 0.211;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(height: 190 * u),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: EdgeInsets.only(left: 100 * u),
+            child: Text(
+              '每日推荐',
+              style: TextStyle(
+                color: colorScheme.onSurface,
+                fontSize: 66 * u,
+                fontWeight: FontWeight.w700,
+                height: 1.1,
               ),
-              // 右侧与封面圆重叠的 75px：用同一张封面做模糊，并通过渐变遮罩
-              // 从左到右淡入，避免卡片中间出现生硬的颜色断层。
-              if (widget.coverUrl != null)
-                Positioned(
-                  left: 178 - 75,
-                  top: 0,
-                  bottom: 0,
-                  width: 75,
-                  child: IgnorePointer(
-                    child: RepaintBoundary(
-                      child: ClipRect(
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            ShaderMask(
-                              shaderCallback: (rect) => const LinearGradient(
-                                begin: Alignment.centerLeft,
-                                end: Alignment.centerRight,
-                                colors: [Colors.transparent, Colors.white],
-                                stops: [0.0, 0.6],
-                              ).createShader(rect),
-                              blendMode: BlendMode.dstIn,
-                              child: OverflowBox(
-                                alignment: Alignment.centerLeft,
-                                minWidth: 150,
-                                maxWidth: 150,
-                                minHeight: 150,
-                                maxHeight: 150,
-                                child: ImageFiltered(
-                                  imageFilter: ImageFilter.blur(
-                                    sigmaX: 14,
-                                    sigmaY: 14,
-                                  ),
-                                  child: Image.network(
-                                    widget.coverUrl!,
-                                    width: 150,
-                                    height: 150,
-                                    fit: BoxFit.cover,
-                                    cacheWidth: 300,
-                                    cacheHeight: 300,
-                                    errorBuilder: (_, _, _) =>
-                                        const SizedBox.shrink(),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.centerLeft,
-                                  end: Alignment.centerRight,
-                                  colors: [
-                                    lighter.withValues(alpha: 0),
-                                    lighter.withValues(alpha: .28),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        const Text(
-                          '红心',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w900,
-                            height: 1.05,
-                            color: Color(0xFF2A1A12),
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Icon(
-                          Icons.favorite_rounded,
-                          size: 18,
-                          color: const Color(0xFFFF7A59).withValues(alpha: .9),
-                        ),
-                      ],
-                    ),
-                    const Text(
-                      'Radio',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w900,
-                        height: 1.05,
-                        color: Color(0xFF2A1A12),
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      widget.subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: subtitleColor,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.bottomRight,
-                      child: Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: playColor,
-                          shape: BoxShape.circle,
-                        ),
-                        alignment: Alignment.center,
-                        child: widget.loading
-                            ? const SizedBox.square(
-                                dimension: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : Icon(
-                                widget.playing
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                color: Colors.white,
-                                size: 24,
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+            ),
           ),
         ),
-      ),
+        SizedBox(height: 20 * u),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: Padding(
+            padding: EdgeInsets.only(left: 100 * u),
+            child: Text(
+              '${DateTime.now().month}月${DateTime.now().day}日 · ${_songs.length}首 为你精选',
+              style: TextStyle(
+                color: colorScheme.onSurfaceVariant.withValues(alpha: .78),
+                fontSize: 38 * u,
+                fontWeight: FontWeight.w400,
+                height: 1.2,
+              ),
+            ),
+          ),
+        ),
+        SizedBox(height: 100 * u),
+        SizedBox(
+          height: cardSize + 20 * u,
+          child: OverflowBox(
+            minWidth: width,
+            maxWidth: width,
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: width,
+              height: cardSize + 20 * u,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onHorizontalDragStart: _onDragStart,
+                onHorizontalDragUpdate: _onDragUpdate,
+                onHorizontalDragEnd: _onDragEnd,
+                child: AnimatedBuilder(
+                  animation: _controller,
+                  builder: (context, _) {
+                    final rounded = _pos.round();
+                    final frac = _pos - rounded;
+                    final centerIndex = _mod(rounded);
+                    final entries = <_CoverFanSlot>[];
+                    final seen = <int>{};
+                    for (var s = -3; s <= 3; s++) {
+                      final index = _mod(centerIndex + s);
+                      if (!seen.add(index)) continue;
+                      final slot = s - frac;
+                      if (slot.abs() >= 2.95) continue;
+                      entries.add(_CoverFanSlot(_songs[index], slot, index));
+                    }
+                    // 离中心越远越先画：中间卡片压在两侧卡片上面。
+                    entries.sort((a, b) => b.slot.abs().compareTo(a.slot.abs()));
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      alignment: Alignment.bottomCenter,
+                      children: [
+                        for (final entry in entries)
+                          _buildSlot(context, entry, width, cardSize),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+        SizedBox(height: 58 * u),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 240),
+          switchInCurve: Curves.easeOut,
+          switchOutCurve: Curves.easeIn,
+          child: Text(
+            active.title,
+            key: ValueKey('home-cover-title-${active.hash}-${active.title}'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: colorScheme.onSurface,
+              fontSize: 54 * u,
+              fontWeight: FontWeight.w700,
+              height: 1.16,
+            ),
+          ),
+        ),
+        SizedBox(height: 14 * u),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 240),
+          child: Text(
+            active.artist,
+            key: ValueKey('home-cover-artist-${active.hash}-${active.artist}'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: colorScheme.onSurfaceVariant.withValues(alpha: .78),
+              fontSize: 34 * u,
+              fontWeight: FontWeight.w400,
+              height: 1.25,
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

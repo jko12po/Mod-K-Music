@@ -10,12 +10,16 @@ class Artwork extends StatelessWidget {
     required this.size,
     this.borderRadius = 8,
     this.icon = Icons.music_note_rounded,
+    this.cacheWidth,
   });
 
   final String? url;
   final double size;
   final double borderRadius;
   final IconData icon;
+
+  /// 解码尺寸（像素）。大图场景（如唱片架）需要比 `size * 2` 更清晰的封面。
+  final int? cacheWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -29,17 +33,21 @@ class Artwork extends StatelessWidget {
                 borderRadius: borderRadius,
                 icon: icon,
               )
-            : RetryableNetworkImage(
-                url: imageUrl,
-                // 固定尺寸的封面按 2 倍图取；铺满容器的大封面取 1024，
-                // 宽高交给外层 SizedBox 约束，不在这里写死 infinity。
-                width: size.isFinite ? size : null,
-                height: size.isFinite ? size : null,
-                cacheWidth: size.isFinite ? (size * 2).round() : 1024,
-                cacheHeight: size.isFinite ? (size * 2).round() : 1024,
-                placeholderBuilder: (context) => _ShimmerBox(
-                  size: size,
-                  borderRadius: borderRadius,
+              : RetryableNetworkImage(
+                  url: imageUrl,
+                  // 固定尺寸的封面按 2 倍图取；铺满容器的大封面取 1024，
+                  // 宽高交给外层 SizedBox 约束，不在这里写死 infinity。
+                  width: size.isFinite ? size : null,
+                  height: size.isFinite ? size : null,
+                  cacheWidth:
+                      cacheWidth ??
+                      (size.isFinite ? (size * 2).round() : 1024),
+                  cacheHeight:
+                      cacheWidth ??
+                      (size.isFinite ? (size * 2).round() : 1024),
+                  placeholderBuilder: (context) => _ShimmerBox(
+                    size: size,
+                    borderRadius: borderRadius,
                 ),
               );
 
